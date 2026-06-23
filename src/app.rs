@@ -1,0 +1,487 @@
+use std::path::PathBuf;
+use std::time::Instant;
+
+use chrono::{Local, Timelike};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+use crate::api::GeoResult;
+use crate::config::{self, Config, IconSet, Location, Units};
+use crate::model::WeatherData;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    Locations,
+    Hourly,
+    Days,
+}
+
+impl Focus {
+    fn next(self, back: bool) -> Self {
+        use Focus::*;
+        match (self, back) {
+            (Locations, false) => Hourly,
+            (Hourly, false) => Days,
+            (Days, false) => Locations,
+            (Locations, true) => Days,
+            (Hourly, true) => Locations,
+            (Days, true) => Hourly,
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Focus::Locations => "location",
+            Focus::Hourly => "hour",
+            Focus::Days => "day",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum LoadState {
+    Loading,
+    Ready(Box<WeatherData>),
+    Failed(String),
+}
+
+impl LoadState {
+    pub fn data(&self) -> Option<&WeatherData> {
+        match self {
+            LoadState::Ready(d) => Some(d),
+            _ => None,
+        }
+    }
+}
+
+pub struct LocationState {
+    pub loc: Location,
+    pub data: LoadState,
+}
+
+#[derive(Default)]
+pub struct AddModal {
+    pub input: String,
+    pub results: Vec<GeoResult>,
+    pub selected: usize,
+    pub status: String,
+    pub searching: bool,
+}
+
+pub enum Modal {
+    Help,
+    Goto { selected: usize },
+    Add(AddModal),
+}
+
+/// Side effect the event loop must carry out (all network work).
+pub enum Action {
+    None,
+    Quit,
+    Refresh,
+    Fetch(usize),
+    Geocode(String),
+}
+
+pub enum FetchMsg {
+    Weather {
+        key: String,
+        result: Result<Box<WeatherData>, String>,
+    },
+    Geo {
+        query: String,
+        result: Result<Vec<GeoResult>, String>,
+    },
+}
+
+pub struct App {
+    pub config_path: PathBuf,
+    pub units: Units,
+    pub icons: IconSet,
+    pub refresh_minutes: u64,
+    pub locations: Vec<LocationState>,
+    pub main_idx: usize,
+    pub compare_idx: usize,
+    pub focus: Focus,
+    pub selected_day: usize,
+    pub hour_offset: usize,
+    pub modal: Option<Modal>,
+    pub last_refresh: Instant,
+    pub should_quit: bool,
+}
+
+impl App {
+    pub fn new(cfg: Config, config_path: PathBuf) -> Self {
+        let index_of = |key: &Option<String>| -> Option<usize> {
+            key.as_ref()
+                .and_then(|k| cfg.locations.iter().position(|l| &l.key == k))
+        };
+        let main_idx = index_of(&cfg.default).unwrap_or(0);
+        let compare_idx = index_of(&cfg.compare).unwrap_or(if cfg.locations.len() > 1 { 1 } else { 0 });
+
+        let locations = cfg
+            .locations
+            .into_iter()
+            .map(|loc| LocationState {
+                loc,
+                data: LoadState::Loading,
+            })
+            .collect();
+
+        let mut app = App {
+            config_path,
+            units: cfg.units,
+            icons: cfg.icons,
+            refresh_minutes: cfg.refresh_minutes,
+            locations,
+            main_idx,
+            compare_idx,
+            focus: Focus::Days,
+            selected_day: 0,
+            hour_offset: 0,
+            modal: None,
+            last_refresh: Instant::now(),
+            should_quit: false,
+        };
+        if app.compare_idx == app.main_idx && app.locations.len() > 1 {
+            app.compare_idx = (app.main_idx + 1) % app.locations.len();
+        }
+        app.reset_hours();
+        app
+    }
+
+    // --- accessors --------------------------------------------------------
+
+    pub fn main_state(&self) -> Option<&LocationState> {
+        self.locations.get(self.main_idx)
+    }
+
+    pub fn compare_state(&self) -> Option<&LocationState> {
+        self.locations.get(self.compare_idx)
+    }
+
+    pub fn main_days_len(&self) -> usize {
+        self.main_state()
+            .and_then(|s| s.data.data())
+            .map(|d| d.days.len())
+            .unwrap_or(0)
+    }
+
+    // --- state mutation ---------------------------------------------------
+
+    pub fn mark_loading_all(&mut self) {
+        for ls in &mut self.locations {
+            ls.data = LoadState::Loading;
+        }
+    }
+
+    pub fn snapshot_config(&self) -> Config {
+        Config {
+            units: self.units,
+            icons: self.icons,
+            refresh_minutes: self.refresh_minutes,
+            default: self.locations.get(self.main_idx).map(|l| l.loc.key.clone()),
+            compare: self.locations.get(self.compare_idx).map(|l| l.loc.key.clone()),
+            locations: self.locations.iter().map(|l| l.loc.clone()).collect(),
+        }
+    }
+
+    fn persist(&self) {
+        let cfg = self.snapshot_config();
+        let _ = config::save(&cfg, &self.config_path);
+    }
+
+    /// Position the hourly window: the current hour for today, midnight otherwise.
+    fn reset_hours(&mut self) {
+        self.hour_offset = if self.selected_day == 0 {
+            Local::now().hour() as usize
+        } else {
+            0
+        };
+    }
+
+    pub fn apply_msg(&mut self, msg: FetchMsg) {
+        match msg {
+            FetchMsg::Weather { key, result } => {
+                if let Some(ls) = self.locations.iter_mut().find(|l| l.loc.key == key) {
+                    ls.data = match result {
+                        Ok(d) => LoadState::Ready(d),
+                        Err(e) => LoadState::Failed(e),
+                    };
+                }
+                let max = self.main_days_len().saturating_sub(1);
+                if self.selected_day > max {
+                    self.selected_day = max;
+                }
+            }
+            FetchMsg::Geo { query, result } => {
+                if let Some(Modal::Add(m)) = &mut self.modal
+                    && m.input == query
+                {
+                    m.searching = false;
+                    match result {
+                        Ok(rs) => {
+                            m.status = if rs.is_empty() {
+                                "No matches".into()
+                            } else {
+                                format!("{} matches — Enter to add", rs.len())
+                            };
+                            m.results = rs;
+                            m.selected = 0;
+                        }
+                        Err(e) => m.status = format!("Error: {e}"),
+                    }
+                }
+            }
+        }
+    }
+
+    // --- key handling -----------------------------------------------------
+
+    pub fn handle_key(&mut self, key: KeyEvent) -> Action {
+        if key.kind == KeyEventKind::Release {
+            return Action::None;
+        }
+        if self.modal.is_some() {
+            return self.handle_modal_key(key);
+        }
+
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Char('q') | KeyCode::Esc => {
+                self.should_quit = true;
+                Action::Quit
+            }
+            KeyCode::Char('c') if ctrl => {
+                self.should_quit = true;
+                Action::Quit
+            }
+            KeyCode::Char('?') => {
+                self.modal = Some(Modal::Help);
+                Action::None
+            }
+            KeyCode::Tab => {
+                self.focus = self.focus.next(false);
+                Action::None
+            }
+            KeyCode::BackTab => {
+                self.focus = self.focus.next(true);
+                Action::None
+            }
+            KeyCode::Char('s') => {
+                std::mem::swap(&mut self.main_idx, &mut self.compare_idx);
+                self.reset_hours();
+                self.persist();
+                Action::None
+            }
+            KeyCode::Char('x') => {
+                self.cycle_compare();
+                self.persist();
+                Action::None
+            }
+            KeyCode::Char('g') => {
+                self.modal = Some(Modal::Goto {
+                    selected: self.main_idx,
+                });
+                Action::None
+            }
+            KeyCode::Char('a') => {
+                self.modal = Some(Modal::Add(AddModal::default()));
+                Action::None
+            }
+            KeyCode::Char('r') => {
+                self.mark_loading_all();
+                self.last_refresh = Instant::now();
+                Action::Refresh
+            }
+            KeyCode::Char('u') => {
+                self.units = self.units.toggle();
+                self.mark_loading_all();
+                self.last_refresh = Instant::now();
+                self.persist();
+                Action::Refresh
+            }
+            KeyCode::Char('h') | KeyCode::Left => {
+                self.hour_offset = self.hour_offset.saturating_sub(1);
+                Action::None
+            }
+            KeyCode::Char('l') | KeyCode::Right => {
+                self.hour_offset = (self.hour_offset + 1).min(23);
+                Action::None
+            }
+            KeyCode::Char('j') | KeyCode::Down => {
+                self.move_down();
+                Action::None
+            }
+            KeyCode::Char('k') | KeyCode::Up => {
+                self.move_up();
+                Action::None
+            }
+            KeyCode::Home => {
+                self.selected_day = 0;
+                self.reset_hours();
+                Action::None
+            }
+            _ => Action::None,
+        }
+    }
+
+    fn move_down(&mut self) {
+        match self.focus {
+            Focus::Locations => {
+                if !self.locations.is_empty() {
+                    let old = self.main_idx;
+                    self.main_idx = (self.main_idx + 1) % self.locations.len();
+                    if self.compare_idx == self.main_idx {
+                        self.compare_idx = old;
+                    }
+                    self.reset_hours();
+                    self.persist();
+                }
+            }
+            Focus::Days => {
+                let max = self.main_days_len().saturating_sub(1);
+                if self.selected_day < max {
+                    self.selected_day += 1;
+                    self.reset_hours();
+                }
+            }
+            Focus::Hourly => {
+                self.hour_offset = (self.hour_offset + 1).min(23);
+            }
+        }
+    }
+
+    fn move_up(&mut self) {
+        match self.focus {
+            Focus::Locations => {
+                if !self.locations.is_empty() {
+                    let old = self.main_idx;
+                    self.main_idx = (self.main_idx + self.locations.len() - 1) % self.locations.len();
+                    if self.compare_idx == self.main_idx {
+                        self.compare_idx = old;
+                    }
+                    self.reset_hours();
+                    self.persist();
+                }
+            }
+            Focus::Days => {
+                if self.selected_day > 0 {
+                    self.selected_day -= 1;
+                    self.reset_hours();
+                }
+            }
+            Focus::Hourly => {
+                self.hour_offset = self.hour_offset.saturating_sub(1);
+            }
+        }
+    }
+
+    fn cycle_compare(&mut self) {
+        let n = self.locations.len();
+        if n <= 1 {
+            return;
+        }
+        let mut next = (self.compare_idx + 1) % n;
+        if next == self.main_idx {
+            next = (next + 1) % n;
+        }
+        self.compare_idx = next;
+    }
+
+    fn handle_modal_key(&mut self, key: KeyEvent) -> Action {
+        match self.modal.as_mut() {
+            Some(Modal::Help) => {
+                self.modal = None;
+                Action::None
+            }
+            Some(Modal::Goto { selected }) => match key.code {
+                KeyCode::Esc | KeyCode::Char('q') => {
+                    self.modal = None;
+                    Action::None
+                }
+                KeyCode::Char('j') | KeyCode::Down => {
+                    if !self.locations.is_empty() {
+                        *selected = (*selected + 1) % self.locations.len();
+                    }
+                    Action::None
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    if !self.locations.is_empty() {
+                        *selected = (*selected + self.locations.len() - 1) % self.locations.len();
+                    }
+                    Action::None
+                }
+                KeyCode::Enter => {
+                    self.main_idx = *selected;
+                    self.modal = None;
+                    self.reset_hours();
+                    self.persist();
+                    Action::None
+                }
+                _ => Action::None,
+            },
+            Some(Modal::Add(m)) => match key.code {
+                KeyCode::Esc => {
+                    self.modal = None;
+                    Action::None
+                }
+                KeyCode::Char(c) if m.results.is_empty() => {
+                    m.input.push(c);
+                    Action::None
+                }
+                KeyCode::Backspace => {
+                    m.input.pop();
+                    m.results.clear();
+                    m.status.clear();
+                    Action::None
+                }
+                KeyCode::Down | KeyCode::Char('j') if !m.results.is_empty() => {
+                    m.selected = (m.selected + 1) % m.results.len();
+                    Action::None
+                }
+                KeyCode::Up | KeyCode::Char('k') if !m.results.is_empty() => {
+                    m.selected = (m.selected + m.results.len() - 1) % m.results.len();
+                    Action::None
+                }
+                KeyCode::Enter => {
+                    if m.results.is_empty() {
+                        let q = m.input.trim().to_string();
+                        if q.is_empty() {
+                            return Action::None;
+                        }
+                        m.searching = true;
+                        m.status = "Searching…".into();
+                        Action::Geocode(q)
+                    } else {
+                        let r = m.results[m.selected].clone();
+                        self.add_location(r)
+                    }
+                }
+                _ => Action::None,
+            },
+            None => Action::None,
+        }
+    }
+
+    fn add_location(&mut self, r: GeoResult) -> Action {
+        let existing: Vec<Location> = self.locations.iter().map(|l| l.loc.clone()).collect();
+        let key = config::unique_key(&r.name, &existing);
+        let loc = Location {
+            key: key.clone(),
+            name: r.name,
+            lat: r.latitude,
+            lon: r.longitude,
+            country: r.country,
+        };
+        self.locations.push(LocationState {
+            loc,
+            data: LoadState::Loading,
+        });
+        let idx = self.locations.len() - 1;
+        self.main_idx = idx;
+        self.modal = None;
+        self.reset_hours();
+        self.persist();
+        Action::Fetch(idx)
+    }
+}
