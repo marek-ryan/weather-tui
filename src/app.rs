@@ -5,7 +5,7 @@ use chrono::{Local, Timelike};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::api::GeoResult;
-use crate::config::{self, Config, IconSet, Location, Units};
+use crate::config::{self, Config, GraphicsMode, IconSet, Location, Units};
 use crate::model::WeatherData;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +97,7 @@ pub struct App {
     pub config_path: PathBuf,
     pub units: Units,
     pub icons: IconSet,
+    pub graphics: GraphicsMode,
     pub refresh_minutes: u64,
     pub locations: Vec<LocationState>,
     pub main_idx: usize,
@@ -131,6 +132,7 @@ impl App {
             config_path,
             units: cfg.units,
             icons: cfg.icons,
+            graphics: cfg.graphics,
             refresh_minutes: cfg.refresh_minutes,
             locations,
             main_idx,
@@ -178,6 +180,7 @@ impl App {
         Config {
             units: self.units,
             icons: self.icons,
+            graphics: self.graphics,
             refresh_minutes: self.refresh_minutes,
             default: self.locations.get(self.main_idx).map(|l| l.loc.key.clone()),
             compare: self.locations.get(self.compare_idx).map(|l| l.loc.key.clone()),
@@ -316,7 +319,7 @@ impl App {
                 self.move_up();
                 Action::None
             }
-            KeyCode::Home => {
+            KeyCode::Char('t') | KeyCode::Home => {
                 self.selected_day = 0;
                 self.reset_hours();
                 Action::None

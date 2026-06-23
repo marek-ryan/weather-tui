@@ -81,6 +81,16 @@ impl IconSet {
     }
 }
 
+/// Whether to draw raster weather icons via a terminal graphics protocol.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GraphicsMode {
+    /// Detect kitty/sixel/iTerm2 support and use images when available.
+    Auto,
+    /// Always use text glyphs.
+    Off,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Location {
     pub key: String,
@@ -103,12 +113,18 @@ fn default_refresh() -> u64 {
     30
 }
 
+fn default_graphics() -> GraphicsMode {
+    GraphicsMode::Auto
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default = "default_units")]
     pub units: Units,
     #[serde(default = "default_icons")]
     pub icons: IconSet,
+    #[serde(default = "default_graphics")]
+    pub graphics: GraphicsMode,
     #[serde(default = "default_refresh")]
     pub refresh_minutes: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -124,6 +140,7 @@ impl Default for Config {
         Config {
             units: Units::Metric,
             icons: IconSet::Nerd,
+            graphics: GraphicsMode::Auto,
             refresh_minutes: 30,
             default: Some("london".into()),
             compare: Some("new-york".into()),
