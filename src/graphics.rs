@@ -1,15 +1,20 @@
 //! Optional raster weather icons rendered through a terminal graphics protocol
-//! (kitty / sixel / iTerm2). Falls back to nothing when the terminal can only
-//! do half-blocks, so the caller can draw glyph art instead.
+//! (kitty / sixel / iTerm2). Resize+encode happens on per-slot worker threads so
+//! a frame is never blocked waiting on image work — icons simply paint once the
+//! worker finishes. Falls back to nothing when the terminal can only do
+//! half-blocks, so the caller draws glyph art instead.
 
 use std::collections::HashMap;
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
 
 use image::DynamicImage;
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui_image::StatefulImage;
+use ratatui_image::errors::Errors;
 use ratatui_image::picker::{Picker, ProtocolType};
-use ratatui_image::protocol::StatefulProtocol;
-use ratatui_image::{Resize, StatefulImage};
+use ratatui_image::thread::{ResizeRequest, ResizeResponse, ThreadProtocol};
 
 /// One embedded PNG, keyed by a stable condition name.
 struct Asset {
@@ -39,10 +44,12 @@ const ASSETS: &[Asset] = &[
     asset!("thunderstorms"),
 ];
 
-/// A live image placement, reused across frames until its condition changes.
+/// A live image placement: an async protocol plus the channel its worker thread
+/// returns finished encodes on. Reused across frames until its condition changes.
 struct Slot {
     key: &'static str,
-    proto: StatefulProtocol,
+    proto: ThreadProtocol,
+    rx: Receiver<Result<ResizeResponse, Errors>>,
 }
 
 pub struct Graphics {
@@ -75,26 +82,63 @@ impl Graphics {
         })
     }
 
+    /// Spawn a slot and its dedicated resize+encode worker thread.
+    fn spawn_slot(&self, key: &'static str, img: DynamicImage) -> Slot {
+        let (tx_req, rx_req) = mpsc::channel::<ResizeRequest>();
+        let (tx_resp, rx_resp) = mpsc::channel::<Result<ResizeResponse, Errors>>();
+        thread::spawn(move || {
+            while let Ok(req) = rx_req.recv() {
+                if tx_resp.send(req.resize_encode()).is_err() {
+                    break;
+                }
+            }
+        });
+        let proto = self.picker.new_resize_protocol(img);
+        Slot {
+            key,
+            proto: ThreadProtocol::new(tx_req, Some(proto)),
+            rx: rx_resp,
+        }
+    }
+
     /// Draw the icon for a weather code into `area`. `slot` is a stable id for a
-    /// screen position (e.g. "hero", "hour:2", "day:0") so protocols are reused
-    /// frame-to-frame and only rebuilt when that position's condition changes.
+    /// screen position (e.g. "hero", "hour:2", "day:0"). Rendering never blocks:
+    /// it hands resize+encode to the slot's worker and paints whatever encode is
+    /// currently ready.
     pub fn render(&mut self, f: &mut Frame, area: Rect, code: i64, is_day: bool, slot: &str) {
         if area.width == 0 || area.height == 0 {
             return;
         }
         let key = condition_key(code, is_day);
-        let needs_new = self.slots.get(slot).map(|s| s.key != key).unwrap_or(true);
-        if needs_new {
-            let img = match self.images.get(key) {
-                Some(i) => i.clone(),
-                None => return,
-            };
-            let proto = self.picker.new_resize_protocol(img);
-            self.slots.insert(slot.to_string(), Slot { key, proto });
+
+        match self.slots.get(slot).map(|s| s.key) {
+            Some(k) if k == key => {}
+            Some(_) => {
+                // Same position, new condition: swap the image on the live worker.
+                if let Some(img) = self.images.get(key).cloned() {
+                    let proto = self.picker.new_resize_protocol(img);
+                    if let Some(s) = self.slots.get_mut(slot) {
+                        s.proto.replace_protocol(proto);
+                        s.key = key;
+                    }
+                }
+            }
+            None => {
+                if let Some(img) = self.images.get(key).cloned() {
+                    let s = self.spawn_slot(key, img);
+                    self.slots.insert(slot.to_string(), s);
+                }
+            }
         }
+
         if let Some(s) = self.slots.get_mut(slot) {
-            let widget = StatefulImage::<StatefulProtocol>::default().resize(Resize::Fit(None));
-            f.render_stateful_widget(widget, area, &mut s.proto);
+            // Fold in any encodes the worker finished since the last frame.
+            while let Ok(done) = s.rx.try_recv() {
+                if let Ok(resp) = done {
+                    s.proto.update_resized_protocol(resp);
+                }
+            }
+            f.render_stateful_widget(StatefulImage::<ThreadProtocol>::new(), area, &mut s.proto);
         }
     }
 }
