@@ -7,6 +7,10 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
 pub struct ForecastResponse {
+    #[serde(default)]
+    pub utc_offset_seconds: i64,
+    #[serde(default)]
+    pub timezone_abbreviation: String,
     pub current: Current,
     pub hourly: Hourly,
     pub daily: Daily,
@@ -101,6 +105,10 @@ pub struct WeatherData {
     pub days: Vec<DayPoint>,
     pub air: AirNow,
     pub fetched_at: DateTime<Local>,
+    /// Seconds east of UTC for this location's timezone.
+    pub utc_offset: i64,
+    /// Short timezone label from the API (e.g. "GMT+2").
+    pub tz_abbr: String,
 }
 
 #[derive(Debug, Clone)]
@@ -234,6 +242,8 @@ impl WeatherData {
             days,
             air,
             fetched_at,
+            utc_offset: f.utc_offset_seconds,
+            tz_abbr: f.timezone_abbreviation,
         }
     }
 }
