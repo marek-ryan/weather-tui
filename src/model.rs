@@ -1,0 +1,267 @@
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime};
+use serde::Deserialize;
+
+// ---------------------------------------------------------------------------
+// Raw Open-Meteo responses
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct ForecastResponse {
+    pub current: Current,
+    pub hourly: Hourly,
+    pub daily: Daily,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Current {
+    pub time: String,
+    pub temperature_2m: f64,
+    pub relative_humidity_2m: f64,
+    pub apparent_temperature: f64,
+    pub is_day: i64,
+    pub precipitation: f64,
+    pub weather_code: i64,
+    pub wind_speed_10m: f64,
+    pub wind_gusts_10m: f64,
+    pub wind_direction_10m: f64,
+    #[serde(default)]
+    pub cloud_cover: Option<f64>,
+    #[serde(default)]
+    pub surface_pressure: Option<f64>,
+    #[serde(default)]
+    pub dew_point_2m: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Hourly {
+    pub time: Vec<String>,
+    pub temperature_2m: Vec<Option<f64>>,
+    pub weather_code: Vec<Option<i64>>,
+    pub precipitation_probability: Vec<Option<i64>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Daily {
+    pub time: Vec<String>,
+    pub weather_code: Vec<Option<i64>>,
+    pub temperature_2m_max: Vec<Option<f64>>,
+    pub temperature_2m_min: Vec<Option<f64>>,
+    pub precipitation_probability_max: Vec<Option<i64>>,
+    pub precipitation_sum: Vec<Option<f64>>,
+    pub uv_index_max: Vec<Option<f64>>,
+    #[serde(default)]
+    pub daylight_duration: Vec<Option<f64>>,
+    pub sunrise: Vec<String>,
+    pub sunset: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AirResponse {
+    #[serde(default)]
+    pub current: Option<AirCurrent>,
+    #[serde(default)]
+    pub hourly: Option<AirHourly>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AirCurrent {
+    #[serde(default)]
+    pub european_aqi: Option<f64>,
+    #[serde(default)]
+    pub pm2_5: Option<f64>,
+    #[serde(default)]
+    pub pm10: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AirHourly {
+    pub time: Vec<String>,
+    #[serde(default)]
+    pub alder_pollen: Option<Vec<Option<f64>>>,
+    #[serde(default)]
+    pub birch_pollen: Option<Vec<Option<f64>>>,
+    #[serde(default)]
+    pub grass_pollen: Option<Vec<Option<f64>>>,
+    #[serde(default)]
+    pub mugwort_pollen: Option<Vec<Option<f64>>>,
+    #[serde(default)]
+    pub olive_pollen: Option<Vec<Option<f64>>>,
+    #[serde(default)]
+    pub ragweed_pollen: Option<Vec<Option<f64>>>,
+}
+
+// ---------------------------------------------------------------------------
+// Normalized model consumed by the UI
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct WeatherData {
+    pub current: CurrentNow,
+    pub hours: Vec<HourPoint>,
+    pub days: Vec<DayPoint>,
+    pub air: AirNow,
+    pub fetched_at: DateTime<Local>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CurrentNow {
+    pub temp: f64,
+    pub feels: f64,
+    pub humidity: f64,
+    pub dew_point: Option<f64>,
+    pub precip: f64,
+    pub code: i64,
+    pub is_day: bool,
+    pub wind: f64,
+    pub gusts: f64,
+    pub wind_dir: f64,
+    pub cloud_cover: Option<f64>,
+    pub pressure: Option<f64>,
+    pub time_raw: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct HourPoint {
+    pub time: NaiveDateTime,
+    pub temp: f64,
+    pub code: i64,
+    pub precip_prob: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DayPoint {
+    pub date: NaiveDate,
+    pub code: i64,
+    pub tmax: f64,
+    pub tmin: f64,
+    pub precip_prob: Option<i64>,
+    pub precip_sum: f64,
+    pub uv_max: f64,
+    pub daylight: Option<f64>,
+    pub sunrise: NaiveDateTime,
+    pub sunset: NaiveDateTime,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AirNow {
+    pub aqi: Option<f64>,
+    pub pm2_5: Option<f64>,
+    pub pm10: Option<f64>,
+    pub grass: Option<f64>,
+    pub birch: Option<f64>,
+    pub alder: Option<f64>,
+    pub mugwort: Option<f64>,
+    pub ragweed: Option<f64>,
+    pub olive: Option<f64>,
+}
+
+fn epoch() -> NaiveDateTime {
+    NaiveDate::from_ymd_opt(1970, 1, 1)
+        .unwrap()
+        .and_hms_opt(0, 0, 0)
+        .unwrap()
+}
+
+fn parse_dt(s: &str) -> NaiveDateTime {
+    NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M").unwrap_or_else(|_| epoch())
+}
+
+fn parse_date(s: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap_or_else(|_| epoch().date())
+}
+
+impl WeatherData {
+    pub fn build(f: ForecastResponse, air: Option<AirResponse>, fetched_at: DateTime<Local>) -> Self {
+        let current = CurrentNow {
+            temp: f.current.temperature_2m,
+            feels: f.current.apparent_temperature,
+            humidity: f.current.relative_humidity_2m,
+            dew_point: f.current.dew_point_2m,
+            precip: f.current.precipitation,
+            code: f.current.weather_code,
+            is_day: f.current.is_day != 0,
+            wind: f.current.wind_speed_10m,
+            gusts: f.current.wind_gusts_10m,
+            wind_dir: f.current.wind_direction_10m,
+            cloud_cover: f.current.cloud_cover,
+            pressure: f.current.surface_pressure,
+            time_raw: f.current.time,
+        };
+
+        let n = f.hourly.time.len();
+        let mut hours = Vec::with_capacity(n);
+        for i in 0..n {
+            // Skip trailing hours past the forecast horizon (null temperature).
+            let Some(temp) = f.hourly.temperature_2m.get(i).copied().flatten() else {
+                continue;
+            };
+            hours.push(HourPoint {
+                time: parse_dt(&f.hourly.time[i]),
+                temp,
+                code: f.hourly.weather_code.get(i).copied().flatten().unwrap_or(0),
+                precip_prob: f.hourly.precipitation_probability.get(i).copied().flatten(),
+            });
+        }
+
+        let nd = f.daily.time.len();
+        let mut days = Vec::with_capacity(nd);
+        for i in 0..nd {
+            // Drop the final incomplete day (null max temperature).
+            let Some(tmax) = f.daily.temperature_2m_max.get(i).copied().flatten() else {
+                continue;
+            };
+            days.push(DayPoint {
+                date: parse_date(&f.daily.time[i]),
+                code: f.daily.weather_code.get(i).copied().flatten().unwrap_or(0),
+                tmax,
+                tmin: f.daily.temperature_2m_min.get(i).copied().flatten().unwrap_or(tmax),
+                precip_prob: f.daily.precipitation_probability_max.get(i).copied().flatten(),
+                precip_sum: f.daily.precipitation_sum.get(i).copied().flatten().unwrap_or(0.0),
+                uv_max: f.daily.uv_index_max.get(i).copied().flatten().unwrap_or(0.0),
+                daylight: f.daily.daylight_duration.get(i).copied().flatten(),
+                sunrise: f.daily.sunrise.get(i).map(|s| parse_dt(s)).unwrap_or_else(epoch),
+                sunset: f.daily.sunset.get(i).map(|s| parse_dt(s)).unwrap_or_else(epoch),
+            });
+        }
+
+        let air = air
+            .map(|a| build_air(a, &current.time_raw))
+            .unwrap_or_default();
+
+        WeatherData {
+            current,
+            hours,
+            days,
+            air,
+            fetched_at,
+        }
+    }
+}
+
+fn build_air(a: AirResponse, current_time: &str) -> AirNow {
+    let mut out = AirNow::default();
+    if let Some(c) = a.current {
+        out.aqi = c.european_aqi;
+        out.pm2_5 = c.pm2_5;
+        out.pm10 = c.pm10;
+    }
+    if let Some(h) = a.hourly {
+        // Match the current hour against the hourly pollen series.
+        let target = if current_time.len() >= 13 {
+            format!("{}:00", &current_time[..13])
+        } else {
+            current_time.to_string()
+        };
+        let idx = h.time.iter().position(|t| *t == target).unwrap_or(0);
+        let pick = |v: &Option<Vec<Option<f64>>>| -> Option<f64> {
+            v.as_ref().and_then(|series| series.get(idx).copied().flatten())
+        };
+        out.grass = pick(&h.grass_pollen);
+        out.birch = pick(&h.birch_pollen);
+        out.alder = pick(&h.alder_pollen);
+        out.mugwort = pick(&h.mugwort_pollen);
+        out.ragweed = pick(&h.ragweed_pollen);
+        out.olive = pick(&h.olive_pollen);
+    }
+    out
+}
