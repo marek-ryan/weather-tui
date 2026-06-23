@@ -15,6 +15,8 @@ use ratatui::crossterm::event::{self, Event};
 use reqwest::Client;
 use tokio::sync::mpsc::{self, UnboundedSender};
 
+use ratatui::crossterm::terminal::enable_raw_mode;
+
 use crate::app::{Action, App, FetchMsg};
 use crate::config::{GraphicsMode, Location, Units};
 use crate::graphics::Graphics;
@@ -29,14 +31,21 @@ async fn main() -> Result<()> {
 
     fetch_all(&app, &client, &tx);
 
-    // Probe for image support before entering raw mode / the alt screen: the
-    // query toggles the terminal's raw mode itself, so running it after
-    // ratatui::init() would tear down the raw mode the event loop depends on.
-    let mut gfx = match app.graphics {
-        GraphicsMode::Off => None,
-        GraphicsMode::Auto => Graphics::detect(),
-    };
     let mut terminal = ratatui::init();
+
+    // Draw one frame before probing so the dashboard shows up instantly. The
+    // graphics probe can stall for up to a couple of seconds on terminals that
+    // are slow to answer (notably under tmux); images just pop in once it
+    // finishes instead of blocking the whole startup behind a blank screen.
+    let mut gfx: Option<Graphics> = None;
+    let _ = terminal.draw(|f| ui::render(f, &app, &mut gfx));
+
+    if let GraphicsMode::Auto = app.graphics {
+        gfx = Graphics::detect();
+        // from_query_stdio leaves raw mode disabled; restore it for the loop.
+        let _ = enable_raw_mode();
+    }
+
     let result = run(&mut terminal, &mut app, &mut gfx, &client, &tx, &mut rx);
     ratatui::restore();
     result
