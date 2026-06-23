@@ -2,6 +2,7 @@ mod api;
 mod app;
 mod art;
 mod config;
+mod graphics;
 mod icons;
 mod model;
 mod ui;
@@ -15,7 +16,8 @@ use reqwest::Client;
 use tokio::sync::mpsc::{self, UnboundedSender};
 
 use crate::app::{Action, App, FetchMsg};
-use crate::config::{Location, Units};
+use crate::config::{GraphicsMode, Location, Units};
+use crate::graphics::Graphics;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -27,8 +29,15 @@ async fn main() -> Result<()> {
 
     fetch_all(&app, &client, &tx);
 
+    // Probe for image support before entering raw mode / the alt screen: the
+    // query toggles the terminal's raw mode itself, so running it after
+    // ratatui::init() would tear down the raw mode the event loop depends on.
+    let mut gfx = match app.graphics {
+        GraphicsMode::Off => None,
+        GraphicsMode::Auto => Graphics::detect(),
+    };
     let mut terminal = ratatui::init();
-    let result = run(&mut terminal, &mut app, &client, &tx, &mut rx);
+    let result = run(&mut terminal, &mut app, &mut gfx, &client, &tx, &mut rx);
     ratatui::restore();
     result
 }
@@ -36,6 +45,7 @@ async fn main() -> Result<()> {
 fn run(
     terminal: &mut DefaultTerminal,
     app: &mut App,
+    gfx: &mut Option<Graphics>,
     client: &Client,
     tx: &UnboundedSender<FetchMsg>,
     rx: &mut mpsc::UnboundedReceiver<FetchMsg>,
@@ -45,7 +55,7 @@ fn run(
             app.apply_msg(msg);
         }
 
-        terminal.draw(|f| ui::render(f, app))?;
+        terminal.draw(|f| ui::render(f, app, gfx))?;
 
         if app.should_quit {
             break;

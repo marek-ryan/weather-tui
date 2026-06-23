@@ -52,7 +52,7 @@ Requires a recent Rust toolchain.
 tab / shift-tab   cycle panes (Locations / Hourly / Days)
 j / k             move within the focused pane
 h / l   ←/→       scroll the hourly row
-home              jump back to today
+t / home          jump to today + current hour
 s                 swap main and compare locations
 x                 cycle the compare location
 g                 go to a location (picker)
@@ -70,6 +70,7 @@ Config lives at `~/.config/weather-app/config.toml` and is created on first run.
 ```toml
 units = "metric"        # metric | imperial
 icons = "nerd"          # nerd | emoji | ascii
+graphics = "auto"       # auto = raster icons where supported; off = glyphs only
 refresh_minutes = 30    # auto-refresh interval; 0 disables
 default = "london"      # location shown in the main pane
 compare = "new-york"   # location shown in the compare pane
@@ -85,6 +86,11 @@ country = "United Kingdom"
 Locations added in-app (`a`) are written back here. The `nerd` icon set needs a
 Nerd Font in your terminal; `emoji` and `ascii` work anywhere.
 
+With `graphics = "auto"`, the hero, hourly and days panes render real image icons
+in terminals that speak the kitty graphics, sixel or iTerm2 protocol (including
+inside tmux with passthrough enabled). Anywhere else it transparently falls back
+to the text glyph set, so nothing breaks.
+
 ## Data
 
 - Current, hourly and 15-day daily forecast: Open-Meteo Forecast API
@@ -93,5 +99,7 @@ Nerd Font in your terminal; `emoji` and `ascii` work anywhere.
 - Air quality and pollen: Open-Meteo Air Quality API (European coverage)
 - Location search: Open-Meteo Geocoding API
 - Moon phase is computed locally from the date
+- Image icons: [Meteocons](https://github.com/basmilius/weather-icons) by Bas
+  Milius (MIT), bundled under `assets/icons/`
 
 All free for non-commercial use, no key required.

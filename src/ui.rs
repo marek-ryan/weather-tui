@@ -1,4 +1,4 @@
-use chrono::{Local, NaiveDate, Timelike};
+use chrono::{Local, NaiveDate, Timelike, Utc};
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Layout, Rect},
@@ -10,6 +10,7 @@ use ratatui::{
 use crate::app::{App, Focus, LoadState, Modal};
 use crate::art;
 use crate::config::Units;
+use crate::graphics::Graphics;
 use crate::icons::{self, Metric};
 use crate::model::{DayPoint, HourPoint, WeatherData};
 
@@ -23,7 +24,7 @@ const SUNSET: Color = Color::Rgb(255, 142, 60);
 const POLLEN: Color = Color::Rgb(120, 200, 120);
 const VALUE: Color = Color::Rgb(208, 214, 222);
 
-pub fn render(f: &mut Frame, app: &App) {
+pub fn render(f: &mut Frame, app: &App, gfx: &mut Option<Graphics>) {
     let area = f.area();
     if area.width < 80 || area.height < 22 {
         let msg = format!(
@@ -40,17 +41,17 @@ pub fn render(f: &mut Frame, app: &App) {
     }
 
     let root = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(area);
-    draw_body(f, app, root[0]);
+    draw_body(f, app, root[0], gfx);
     draw_footer(f, app, root[1]);
     if let Some(modal) = &app.modal {
         draw_modal(f, app, modal, area);
     }
 }
 
-fn draw_body(f: &mut Frame, app: &App, area: Rect) {
+fn draw_body(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
     let cols = Layout::horizontal([Constraint::Length(26), Constraint::Min(0)]).split(area);
     draw_left(f, app, cols[0]);
-    draw_right(f, app, cols[1]);
+    draw_right(f, app, cols[1], gfx);
 }
 
 fn draw_left(f: &mut Frame, app: &App, area: Rect) {
@@ -65,17 +66,17 @@ fn draw_left(f: &mut Frame, app: &App, area: Rect) {
     draw_status(f, app, rows[2]);
 }
 
-fn draw_right(f: &mut Frame, app: &App, area: Rect) {
+fn draw_right(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
     let rows = Layout::vertical([
         Constraint::Length(9),
         Constraint::Length(8),
         Constraint::Min(0),
     ])
     .split(area);
-    draw_hero(f, app, rows[0]);
-    draw_hourly(f, app, rows[1]);
+    draw_hero(f, app, rows[0], gfx);
+    draw_hourly(f, app, rows[1], gfx);
     let bottom = Layout::horizontal([Constraint::Min(0), Constraint::Length(46)]).split(rows[2]);
-    draw_days(f, app, bottom[0]);
+    draw_days(f, app, bottom[0], gfx);
     draw_detail(f, app, bottom[1]);
 }
 
@@ -164,7 +165,7 @@ fn draw_status(f: &mut Frame, app: &App, area: Rect) {
 // Hero (current / selected-day headline)
 // ---------------------------------------------------------------------------
 
-fn draw_hero(f: &mut Frame, app: &App, area: Rect) {
+fn draw_hero(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
     let state = app.main_state();
     let name = state.map(|s| s.loc.name.as_str()).unwrap_or("\u{2014}");
     let day_str = state
@@ -180,7 +181,7 @@ fn draw_hero(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(block, area);
 
     match state.map(|s| &s.data) {
-        Some(LoadState::Ready(d)) => render_hero(f, app, d, inner),
+        Some(LoadState::Ready(d)) => render_hero(f, app, d, inner, gfx),
         Some(LoadState::Failed(e)) => f.render_widget(
             Paragraph::new(Span::styled(format!("error: {e}"), Style::default().fg(Color::Red))),
             inner,
@@ -192,7 +193,7 @@ fn draw_hero(f: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect) {
+fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect, gfx: &mut Option<Graphics>) {
     let cols = Layout::horizontal([Constraint::Length(13), Constraint::Min(0)]).split(inner);
     let is_today = app.selected_day == 0;
     let day = d.days.get(app.selected_day);
@@ -204,11 +205,15 @@ fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect) {
     let is_day = if is_today { d.current.is_day } else { true };
 
     let (art_lines, base) = art::condition_art(code, is_day);
-    let art: Vec<Line> = art_lines
-        .iter()
-        .map(|l| Line::from(Span::styled(*l, Style::default().fg(base))))
-        .collect();
-    f.render_widget(Paragraph::new(art), cols[0]);
+    if let Some(g) = gfx.as_mut() {
+        g.render(f, cols[0], code, is_day, "hero");
+    } else {
+        let art: Vec<Line> = art_lines
+            .iter()
+            .map(|l| Line::from(Span::styled(*l, Style::default().fg(base))))
+            .collect();
+        f.render_widget(Paragraph::new(art), cols[0]);
+    }
 
     let imperial = app.units == Units::Imperial;
     let value = if is_today {
@@ -272,6 +277,12 @@ fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect) {
     ));
     lines.push(Line::from(last));
 
+    lines.push(metric_line(
+        icons::metric_icon(Metric::Clock, app.icons),
+        format!("{} {} \u{b7} {} UTC", local_time(d.utc_offset), d.tz_abbr, utc_time()),
+        Color::Gray,
+    ));
+
     f.render_widget(Paragraph::new(lines), cols[1]);
 }
 
@@ -279,7 +290,7 @@ fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect) {
 // Hourly
 // ---------------------------------------------------------------------------
 
-fn draw_hourly(f: &mut Frame, app: &App, area: Rect) {
+fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
     let focused = app.focus == Focus::Hourly;
     let block = pane(&titled(app, Metric::Clock, "Hourly"), focused);
     let inner = block.inner(area);
@@ -336,21 +347,39 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect) {
         probs.push(Span::styled(center(&prob_str(h.precip_prob), cell), Style::default().fg(PRECIP)));
     }
 
-    let text = vec![
-        Line::from(times),
-        Line::from(symbols),
-        Line::from(temps),
-        Line::from(bars),
-        Line::from(probs),
-    ];
-    f.render_widget(Paragraph::new(text), inner);
+    if let Some(g) = gfx.as_mut() {
+        // times row, a 2-row image strip, then temp / precip-bar / prob rows
+        f.render_widget(
+            Paragraph::new(Line::from(times)),
+            Rect { x: inner.x, y: inner.y, width: inner.width, height: 1 },
+        );
+        for (j, h) in visible.iter().enumerate() {
+            let cx = inner.x + (j * cell) as u16;
+            let iw = (cell as u16).saturating_sub(2).max(1);
+            let img = Rect { x: cx + 1, y: inner.y + 1, width: iw, height: 2 };
+            g.render(f, img, h.code, true, &format!("hour:{j}"));
+        }
+        f.render_widget(
+            Paragraph::new(vec![Line::from(temps), Line::from(bars), Line::from(probs)]),
+            Rect { x: inner.x, y: inner.y + 3, width: inner.width, height: 3 },
+        );
+    } else {
+        let text = vec![
+            Line::from(times),
+            Line::from(symbols),
+            Line::from(temps),
+            Line::from(bars),
+            Line::from(probs),
+        ];
+        f.render_widget(Paragraph::new(text), inner);
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Days
 // ---------------------------------------------------------------------------
 
-fn draw_days(f: &mut Frame, app: &App, area: Rect) {
+fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
     let focused = app.focus == Focus::Days;
     let block = pane(&titled(app, Metric::Calendar, "Days"), focused);
     let Some(d) = app.main_state().and_then(|s| s.data.data()) else {
@@ -361,6 +390,13 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect) {
     let imperial = app.units == Units::Imperial;
     let wmin = d.days.iter().map(|x| x.tmin).fold(f64::INFINITY, f64::min);
     let wmax = d.days.iter().map(|x| x.tmax).fold(f64::NEG_INFINITY, f64::max);
+
+    if let Some(g) = gfx.as_mut() {
+        let inner = block.inner(area);
+        f.render_widget(block, area);
+        draw_days_images(f, app, inner, d, imperial, wmin, wmax, g);
+        return;
+    }
 
     // Fixed-width prefix is 25 cols; the range bar fills whatever is left.
     let content_w = (area.width as usize).saturating_sub(2 + 2 + 2);
@@ -385,11 +421,15 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect) {
                 .precip_prob
                 .map(|p| format!("{p}%"))
                 .unwrap_or_else(|| "-".into());
+            let (_, icon_color) = art::condition_art(day.code, true);
             let mut spans = vec![
                 Span::styled(format!("{label:<5}"), label_style),
-                Span::raw(" "),
-                Span::styled(icons::weather_icon(day.code, true, app.icons), Style::default().fg(ACCENT)),
                 Span::raw("  "),
+                Span::styled(
+                    icons::weather_icon(day.code, true, app.icons),
+                    Style::default().fg(icon_color).add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(" "),
                 Span::styled(
                     format!("{:>2}", ti(day.tmax)),
                     Style::default().fg(art::temp_color(day.tmax, imperial)),
@@ -419,6 +459,103 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect) {
         )
         .highlight_symbol("\u{275a} ");
     f.render_stateful_widget(list, area, &mut state);
+}
+
+/// Image variant of the Days pane: two rows per day with a raster icon on the
+/// left, scrolled so the selected day stays in view.
+fn draw_days_images(
+    f: &mut Frame,
+    app: &App,
+    inner: Rect,
+    d: &WeatherData,
+    imperial: bool,
+    wmin: f64,
+    wmax: f64,
+    g: &mut Graphics,
+) {
+    if inner.height == 0 || inner.width <= 8 {
+        return;
+    }
+    let row_h = 2u16;
+    let vis = (inner.height / row_h).max(1) as usize;
+    let total = d.days.len();
+    let max_off = total.saturating_sub(vis);
+    let offset = app.selected_day.saturating_sub(vis / 2).min(max_off);
+
+    let icon_w = 5u16;
+    let tx = inner.x + icon_w + 1;
+    let tw = inner.width.saturating_sub(icon_w + 1);
+    let bw = (tw as usize).saturating_sub(2).clamp(4, 48);
+
+    for row in 0..vis {
+        let i = offset + row;
+        if i >= total {
+            break;
+        }
+        let y = inner.y + (row as u16) * row_h;
+        if y + row_h > inner.y + inner.height {
+            break;
+        }
+        let day = &d.days[i];
+        let selected = i == app.selected_day;
+
+        g.render(
+            f,
+            Rect { x: inner.x, y, width: icon_w, height: row_h },
+            day.code,
+            true,
+            &format!("day:{row}"),
+        );
+
+        let label = if i == 0 {
+            "Today".to_string()
+        } else {
+            day.date.format("%a").to_string()
+        };
+        let label_style = if selected {
+            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(VALUE)
+        };
+        let prob = day
+            .precip_prob
+            .map(|p| format!("{p}%"))
+            .unwrap_or_else(|| "-".into());
+        let line1 = Line::from(vec![
+            Span::styled(
+                if selected { "\u{275a} " } else { "  " },
+                Style::default().fg(ACCENT),
+            ),
+            Span::styled(format!("{label:<5}"), label_style),
+            Span::styled(
+                format!("{:>2}", ti(day.tmax)),
+                Style::default().fg(art::temp_color(day.tmax, imperial)),
+            ),
+            Span::styled("/", Style::default().fg(DIM)),
+            Span::styled(
+                format!("{:<2}", ti(day.tmin)),
+                Style::default().fg(art::temp_color(day.tmin, imperial)),
+            ),
+            Span::styled(format!("  {prob:>4}"), Style::default().fg(PRECIP)),
+            Span::styled(
+                format!("  UV{:<2}", ti(day.uv_max)),
+                Style::default().fg(uv_color(day.uv_max)),
+            ),
+        ]);
+        let mut bar = vec![Span::raw("  ")];
+        bar.extend(range_bar(day.tmin, day.tmax, wmin, wmax, imperial, bw));
+        let line2 = Line::from(bar);
+
+        f.render_widget(
+            Paragraph::new(vec![line1, line2]),
+            Rect {
+                x: tx,
+                y,
+                width: tw,
+                height: row_h,
+            },
+        );
+    }
 }
 
 fn range_bar(tmin: f64, tmax: f64, wmin: f64, wmax: f64, imperial: bool, width: usize) -> Vec<Span<'static>> {
@@ -650,6 +787,14 @@ fn compare_lines(app: &App, d: &WeatherData) -> Vec<Line<'static>> {
         ),
         Color::Gray,
     ));
+
+    let main_offset = app.main_state().and_then(|s| s.data.data()).map(|m| m.utc_offset);
+    let diff = main_offset.map(|mo| tz_diff_label(d.utc_offset - mo));
+    let time_text = match diff {
+        Some(diff) => format!("{} {} \u{b7} {diff}", local_time(d.utc_offset), d.tz_abbr),
+        None => format!("{} {}", local_time(d.utc_offset), d.tz_abbr),
+    };
+    lines.push(metric_line(ic(Metric::Clock), time_text, Color::Gray));
     lines
 }
 
@@ -665,7 +810,7 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
                 "  tab / shift-tab   cycle panes",
                 "  j / k             move in focused pane",
                 "  h / l  \u{2190}/\u{2192}      scroll hourly",
-                "  home              jump to today",
+                "  t / home          jump to today + now",
                 "",
                 "Locations",
                 "  s                 swap main / compare",
@@ -743,7 +888,7 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
 
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let hint = format!(
-        " tab panes \u{b7} j/k {} \u{b7} h/l hours \u{b7} s swap \u{b7} x compare \u{b7} g goto \u{b7} a add \u{b7} r refresh \u{b7} u units \u{b7} ? help \u{b7} q quit",
+        " tab panes \u{b7} j/k {} \u{b7} h/l hours \u{b7} t today \u{b7} s swap \u{b7} x compare \u{b7} g goto \u{b7} a add \u{b7} r refresh \u{b7} u units \u{b7} ? help \u{b7} q quit",
         app.focus.hint()
     );
     f.render_widget(
@@ -866,6 +1011,32 @@ fn prob_str(p: Option<i64>) -> String {
 fn dur_hm(secs: f64) -> String {
     let m = (secs / 60.0).round() as i64;
     format!("{}h{:02}m", m / 60, m % 60)
+}
+
+/// Wall-clock time at a location given its seconds-east-of-UTC offset.
+fn local_time(offset_secs: i64) -> String {
+    let t = Utc::now() + chrono::TimeDelta::seconds(offset_secs);
+    t.format("%H:%M").to_string()
+}
+
+fn utc_time() -> String {
+    Utc::now().format("%H:%M").to_string()
+}
+
+/// How a location's clock relates to the main location's (e.g. "1h behind").
+fn tz_diff_label(diff_secs: i64) -> String {
+    if diff_secs == 0 {
+        return "same time".to_string();
+    }
+    let ahead = diff_secs > 0;
+    let s = diff_secs.unsigned_abs();
+    let (h, m) = (s / 3600, (s % 3600) / 60);
+    let mag = if m == 0 {
+        format!("{h}h")
+    } else {
+        format!("{h}h{m:02}m")
+    };
+    format!("{mag} {}", if ahead { "ahead" } else { "behind" })
 }
 
 fn center(s: &str, width: usize) -> String {
