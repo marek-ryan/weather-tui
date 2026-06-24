@@ -405,17 +405,15 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
     };
 
     let imperial = app.units == Units::Imperial;
-    let wmin = d.days.iter().map(|x| x.tmin).fold(f64::INFINITY, f64::min);
-    let wmax = d.days.iter().map(|x| x.tmax).fold(f64::NEG_INFINITY, f64::max);
 
     if let Some(g) = gfx.as_mut() {
         let inner = block.inner(area);
         f.render_widget(block, area);
-        draw_days_images(f, app, inner, d, imperial, wmin, wmax, g);
+        draw_days_images(f, app, inner, d, imperial, g);
         return;
     }
 
-    // Fixed-width prefix is 25 cols; the range bar fills whatever is left.
+    // Fixed-width prefix is 25 cols; the precip sparkline fills whatever is left.
     let content_w = (area.width as usize).saturating_sub(2 + 2 + 2);
     let bar_w = content_w.saturating_sub(25).clamp(4, 48);
 
@@ -459,7 +457,9 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
                 Span::styled(format!(" {prob:>4} "), Style::default().fg(PRECIP)),
                 Span::styled(format!("UV{:<2} ", ti(day.uv_max)), Style::default().fg(uv_color(day.uv_max))),
             ];
-            spans.extend(range_bar(day.tmin, day.tmax, wmin, wmax, imperial, bar_w));
+            let day_hours: Vec<&HourPoint> =
+                d.hours.iter().filter(|h| h.time.date() == day.date).collect();
+            spans.extend(precip_bar(&day_hours, bar_w));
             ListItem::new(Line::from(spans))
         })
         .collect();
@@ -486,8 +486,6 @@ fn draw_days_images(
     inner: Rect,
     d: &WeatherData,
     imperial: bool,
-    wmin: f64,
-    wmax: f64,
     g: &mut Graphics,
 ) {
     if inner.height == 0 || inner.width <= 8 {
@@ -559,8 +557,10 @@ fn draw_days_images(
                 Style::default().fg(uv_color(day.uv_max)),
             ),
         ]);
+        let day_hours: Vec<&HourPoint> =
+            d.hours.iter().filter(|h| h.time.date() == day.date).collect();
         let mut bar = vec![Span::raw("  ")];
-        bar.extend(range_bar(day.tmin, day.tmax, wmin, wmax, imperial, bw));
+        bar.extend(precip_bar(&day_hours, bw));
         let line2 = Line::from(bar);
 
         f.render_widget(
@@ -575,20 +575,25 @@ fn draw_days_images(
     }
 }
 
-fn range_bar(tmin: f64, tmax: f64, wmin: f64, wmax: f64, imperial: bool, width: usize) -> Vec<Span<'static>> {
-    let span = (wmax - wmin).max(0.1);
-    let a = (((tmin - wmin) / span) * width as f64).floor() as usize;
-    let b = (((tmax - wmin) / span) * width as f64).ceil() as usize;
-    let a = a.min(width - 1);
-    let b = b.clamp(a + 1, width);
-    vec![
-        Span::styled("\u{2504}".repeat(a), Style::default().fg(DIM)),
-        Span::styled(
-            "\u{2501}".repeat(b - a),
-            Style::default().fg(art::temp_color((tmin + tmax) / 2.0, imperial)),
-        ),
-        Span::styled("\u{2504}".repeat(width - b), Style::default().fg(DIM)),
-    ]
+/// A per-day precipitation sparkline. Dry days are a flat dotted line; days with
+/// any rain show hour-by-hour chance bars (same glyphs as the Hourly pane)
+/// stretched across `width`, so scanning the column shows when rain is likely.
+fn precip_bar(hours: &[&HourPoint], width: usize) -> Vec<Span<'static>> {
+    if width == 0 {
+        return Vec::new();
+    }
+    let num = hours.len();
+    let wet = hours.iter().any(|h| h.precip_prob.unwrap_or(0) > 0);
+    if num == 0 || !wet {
+        return vec![Span::styled("\u{2504}".repeat(width), Style::default().fg(DIM))];
+    }
+    let mut s = String::with_capacity(width);
+    for c in 0..width {
+        let idx = (c * num / width).min(num - 1);
+        let frac = hours[idx].precip_prob.unwrap_or(0) as f64 / 100.0;
+        s.push(art::vbar(frac));
+    }
+    vec![Span::styled(s, Style::default().fg(PRECIP))]
 }
 
 // ---------------------------------------------------------------------------
