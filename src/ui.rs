@@ -575,25 +575,48 @@ fn draw_days_images(
     }
 }
 
-/// A per-day precipitation sparkline. Dry days are a flat dotted line; days with
-/// any rain show hour-by-hour chance bars (same glyphs as the Hourly pane)
-/// stretched across `width`, so scanning the column shows when rain is likely.
+/// A per-day precipitation line, stretched across `width` by time of day. Dry
+/// hours are a grey dotted baseline; rainy hours are a solid block whose blue
+/// deepens with the chance of rain and the amount of rainfall.
 fn precip_bar(hours: &[&HourPoint], width: usize) -> Vec<Span<'static>> {
     if width == 0 {
         return Vec::new();
     }
     let num = hours.len();
-    let wet = hours.iter().any(|h| h.precip_prob.unwrap_or(0) > 0);
+    let wet = hours
+        .iter()
+        .any(|h| h.precip_prob.unwrap_or(0) > 0 || h.precip > 0.0);
     if num == 0 || !wet {
         return vec![Span::styled("\u{2504}".repeat(width), Style::default().fg(DIM))];
     }
-    let mut s = String::with_capacity(width);
+    let mut spans = Vec::with_capacity(width);
     for c in 0..width {
-        let idx = (c * num / width).min(num - 1);
-        let frac = hours[idx].precip_prob.unwrap_or(0) as f64 / 100.0;
-        s.push(art::vbar(frac));
+        let h = hours[(c * num / width).min(num - 1)];
+        let prob = h.precip_prob.unwrap_or(0);
+        if prob <= 0 && h.precip <= 0.0 {
+            spans.push(Span::styled("\u{2504}".to_string(), Style::default().fg(DIM)));
+        } else {
+            spans.push(Span::styled(
+                "\u{2501}".to_string(),
+                Style::default().fg(precip_color(prob, h.precip)),
+            ));
+        }
     }
-    vec![Span::styled(s, Style::default().fg(PRECIP))]
+    spans
+}
+
+/// Blue heat ramp for rain: light at a low chance / little rainfall, deepening
+/// to dark blue as both the probability and the amount climb.
+fn precip_color(prob: i64, amount: f64) -> Color {
+    let p = (prob.max(0) as f64) / 100.0;
+    let a = (amount / 4.0).clamp(0.0, 1.0);
+    let score = (p * 0.65 + a * 0.35).clamp(0.0, 1.0);
+    match (score * 100.0) as i64 {
+        ..=25 => Color::Rgb(150, 190, 225),
+        26..=50 => Color::Rgb(95, 150, 215),
+        51..=75 => Color::Rgb(55, 105, 200),
+        _ => Color::Rgb(35, 70, 175),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -827,29 +850,41 @@ fn compare_lines(app: &App, d: &WeatherData) -> Vec<Line<'static>> {
 fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
     match modal {
         Modal::Help => {
-            let lines: Vec<Line> = [
-                "Navigation",
-                "  h / l  \u{2190}/\u{2192}      switch panes",
-                "  j / k             move / scroll in pane",
-                "  tab / shift-tab   cycle panes",
-                "  t / home          jump to today + now",
-                "",
-                "Locations",
-                "  s                 swap main / compare",
-                "  x                 cycle compare location",
-                "  g                 goto location picker",
-                "  a                 add location (search)",
-                "",
-                "View",
-                "  u                 toggle units (metric/imperial)",
-                "  r                 refresh now",
-                "",
-                "  any key / ?  close      q  quit",
-            ]
-            .iter()
-            .map(|s| Line::from(*s))
-            .collect();
-            let rect = centered(area, 46, lines.len() as u16 + 2);
+            let head = Style::default().fg(ACCENT).add_modifier(Modifier::BOLD);
+            let key = Style::default().fg(ACCENT);
+            let txt = Style::default().fg(Color::Gray);
+            let section = |t: &str| Line::from(Span::styled(t.to_string(), head));
+            let row = |k: &str, d: &str| {
+                Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled(format!("{k:<12}"), key),
+                    Span::styled(d.to_string(), txt),
+                ])
+            };
+            let note = |t: &str| Line::from(Span::styled(t.to_string(), Style::default().fg(DIM)));
+            let lines = vec![
+                section("Panes"),
+                row("h / l  \u{2190}\u{2192}", "switch panes"),
+                row("j / k  \u{2191}\u{2193}", "move in pane \u{b7} scroll hours"),
+                row("tab / S-tab", "cycle panes"),
+                row("t / home", "today + current hour"),
+                Line::from(""),
+                section("Locations"),
+                row("s", "next location \u{b7} prev \u{2192} compare"),
+                row("x", "change compare location"),
+                row("g", "go to a location"),
+                row("a", "add a location (search)"),
+                Line::from(""),
+                section("View"),
+                row("u", "units: metric / imperial"),
+                row("r", "refresh now"),
+                row("q", "quit  \u{b7}  ? toggle help"),
+                Line::from(""),
+                note("  Hourly is the day hour-by-hour; the"),
+                note("  block marks now. Days rows show rain by"),
+                note("  hour: dotted = dry, blue = chance + amount."),
+            ];
+            let rect = centered(area, 52, lines.len() as u16 + 2);
             f.render_widget(Clear, rect);
             f.render_widget(Paragraph::new(lines).block(modal_block("Help")), rect);
         }
@@ -910,7 +945,7 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
 
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let hint = format!(
-        " h/l panes \u{b7} j/k {} \u{b7} t today \u{b7} s swap \u{b7} x compare \u{b7} g goto \u{b7} a add \u{b7} r refresh \u{b7} u units \u{b7} ? help \u{b7} q quit",
+        " h/l panes \u{b7} j/k {} \u{b7} t today \u{b7} s next loc \u{b7} x compare \u{b7} g goto \u{b7} a add \u{b7} r refresh \u{b7} u units \u{b7} ? help \u{b7} q quit",
         app.focus.hint()
     );
     f.render_widget(

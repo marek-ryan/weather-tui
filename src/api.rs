@@ -11,7 +11,7 @@ const AIR_URL: &str = "https://air-quality-api.open-meteo.com/v1/air-quality";
 const GEOCODE_URL: &str = "https://geocoding-api.open-meteo.com/v1/search";
 
 const CURRENT_FIELDS: &str = "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,cloud_cover,surface_pressure,dew_point_2m";
-const HOURLY_FIELDS: &str = "temperature_2m,weather_code,precipitation_probability";
+const HOURLY_FIELDS: &str = "temperature_2m,weather_code,precipitation_probability,precipitation";
 const DAILY_FIELDS: &str = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,uv_index_max,daylight_duration,sunrise,sunset";
 const POLLEN_FIELDS: &str = "alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen";
 

@@ -252,7 +252,7 @@ impl App {
 
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::Char('q') | KeyCode::Esc => {
+            KeyCode::Char('q') => {
                 self.should_quit = true;
                 Action::Quit
             }
@@ -273,9 +273,16 @@ impl App {
                 Action::None
             }
             KeyCode::Char('s') => {
-                std::mem::swap(&mut self.main_idx, &mut self.compare_idx);
-                self.reset_hours();
-                self.persist();
+                // Cycle the main location through all of them; the location we
+                // just left becomes the compare. 'x' then re-picks the compare.
+                let n = self.locations.len();
+                if n > 1 {
+                    let prev = self.main_idx;
+                    self.main_idx = (self.main_idx + 1) % n;
+                    self.compare_idx = prev;
+                    self.reset_hours();
+                    self.persist();
+                }
                 Action::None
             }
             KeyCode::Char('x') => {

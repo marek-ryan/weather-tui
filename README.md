@@ -32,7 +32,8 @@ Data comes from [Open-Meteo](https://open-meteo.com) — no API key, no account.
 
 The hero panel shows a big block-digit temperature and large condition art.
 Numbers are heat-colored (blue cold → red hot); each Days row carries an hourly
-rain-chance sparkline (dotted when dry); the Detail pane has inline gauges for UV, humidity, cloud and air
+rain line (dotted when dry, the blue deepening with rain chance and amount); the
+Detail pane has inline gauges for UV, humidity, cloud and air
 quality, plus wind direction, moon phase and daylight length. The selected day
 appears in the Main and Detail titles, so the day you read is never ambiguous.
 

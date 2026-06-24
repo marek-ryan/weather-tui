@@ -42,6 +42,8 @@ pub struct Hourly {
     pub temperature_2m: Vec<Option<f64>>,
     pub weather_code: Vec<Option<i64>>,
     pub precipitation_probability: Vec<Option<i64>>,
+    #[serde(default)]
+    pub precipitation: Vec<Option<f64>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -134,6 +136,7 @@ pub struct HourPoint {
     pub temp: f64,
     pub code: i64,
     pub precip_prob: Option<i64>,
+    pub precip: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -208,6 +211,7 @@ impl WeatherData {
                 temp,
                 code: f.hourly.weather_code.get(i).copied().flatten().unwrap_or(0),
                 precip_prob: f.hourly.precipitation_probability.get(i).copied().flatten(),
+                precip: f.hourly.precipitation.get(i).copied().flatten().unwrap_or(0.0),
             });
         }
 
