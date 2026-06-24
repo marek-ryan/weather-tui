@@ -59,6 +59,10 @@ pub struct Daily {
     pub daylight_duration: Vec<Option<f64>>,
     pub sunrise: Vec<String>,
     pub sunset: Vec<String>,
+    #[serde(default)]
+    pub wind_speed_10m_max: Vec<Option<f64>>,
+    #[serde(default)]
+    pub wind_direction_10m_dominant: Vec<Option<f64>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -148,6 +152,8 @@ pub struct DayPoint {
     pub precip_prob: Option<i64>,
     pub precip_sum: f64,
     pub uv_max: f64,
+    pub wind: f64,
+    pub wind_dir: f64,
     pub daylight: Option<f64>,
     pub sunrise: NaiveDateTime,
     pub sunset: NaiveDateTime,
@@ -230,6 +236,8 @@ impl WeatherData {
                 precip_prob: f.daily.precipitation_probability_max.get(i).copied().flatten(),
                 precip_sum: f.daily.precipitation_sum.get(i).copied().flatten().unwrap_or(0.0),
                 uv_max: f.daily.uv_index_max.get(i).copied().flatten().unwrap_or(0.0),
+                wind: f.daily.wind_speed_10m_max.get(i).copied().flatten().unwrap_or(0.0),
+                wind_dir: f.daily.wind_direction_10m_dominant.get(i).copied().flatten().unwrap_or(0.0),
                 daylight: f.daily.daylight_duration.get(i).copied().flatten(),
                 sunrise: f.daily.sunrise.get(i).map(|s| parse_dt(s)).unwrap_or_else(epoch),
                 sunset: f.daily.sunset.get(i).map(|s| parse_dt(s)).unwrap_or_else(epoch),

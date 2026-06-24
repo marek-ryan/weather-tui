@@ -419,9 +419,13 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
         return;
     }
 
-    // Fixed-width prefix is 25 cols; the precip sparkline fills whatever is left.
+    // Fixed-width prefix (38 cols); the precip line fills the rest of the row.
     let content_w = (area.width as usize).saturating_sub(2 + 2 + 2);
-    let bar_w = content_w.saturating_sub(25).clamp(4, 48);
+    let bar_w = content_w
+        .saturating_sub(38)
+        .min(content_w * 7 / 10)
+        .max(4);
+    let unit = app.units.precip_label();
 
     let items: Vec<ListItem> = d
         .days
@@ -460,8 +464,20 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
                     format!("{:<2}", ti(day.tmin)),
                     Style::default().fg(art::temp_color(day.tmin, imperial)),
                 ),
-                Span::styled(format!(" {prob:>4} "), Style::default().fg(PRECIP)),
-                Span::styled(format!("UV{:<2} ", ti(day.uv_max)), Style::default().fg(uv_color(day.uv_max))),
+                Span::styled(format!(" {prob:>4}"), Style::default().fg(PRECIP)),
+                Span::styled(
+                    format!(" {:>6}", fmt_precip(day.precip_sum, unit)),
+                    Style::default().fg(PRECIP),
+                ),
+                Span::styled(
+                    format!(" UV{:<2}", ti(day.uv_max)),
+                    Style::default().fg(uv_color(day.uv_max)),
+                ),
+                Span::styled(
+                    format!("  {} {:>2}", art::wind_arrow(day.wind_dir), ti(day.wind)),
+                    Style::default().fg(Color::Gray),
+                ),
+                Span::raw(" "),
             ];
             let day_hours: Vec<&HourPoint> =
                 d.hours.iter().filter(|h| h.time.date() == day.date).collect();
@@ -506,7 +522,8 @@ fn draw_days_images(
     let icon_w = 5u16;
     let tx = inner.x + icon_w + 1;
     let tw = inner.width.saturating_sub(icon_w + 1);
-    let bw = (tw as usize).saturating_sub(2).clamp(4, 48);
+    let bw = ((tw as usize) * 7 / 10).max(4);
+    let unit = app.units.precip_label();
 
     for row in 0..vis {
         let i = offset + row;
@@ -559,8 +576,16 @@ fn draw_days_images(
             ),
             Span::styled(format!("  {prob:>4}"), Style::default().fg(PRECIP)),
             Span::styled(
+                format!(" {:>6}", fmt_precip(day.precip_sum, unit)),
+                Style::default().fg(PRECIP),
+            ),
+            Span::styled(
                 format!("  UV{:<2}", ti(day.uv_max)),
                 Style::default().fg(uv_color(day.uv_max)),
+            ),
+            Span::styled(
+                format!("  {} {:>2}", art::wind_arrow(day.wind_dir), ti(day.wind)),
+                Style::default().fg(Color::Gray),
             ),
         ]);
         let day_hours: Vec<&HourPoint> =
@@ -611,17 +636,19 @@ fn precip_bar(hours: &[&HourPoint], width: usize) -> Vec<Span<'static>> {
     spans
 }
 
-/// Blue heat ramp for rain: light at a low chance / little rainfall, deepening
-/// to dark blue as both the probability and the amount climb.
+/// Blue heat ramp for rain: very pale at a low chance / little rainfall,
+/// deepening to a dark, saturated blue as the probability and amount climb.
 fn precip_color(prob: i64, amount: f64) -> Color {
     let p = (prob.max(0) as f64) / 100.0;
     let a = (amount / 4.0).clamp(0.0, 1.0);
-    let score = (p * 0.65 + a * 0.35).clamp(0.0, 1.0);
-    match (score * 100.0) as i64 {
-        ..=25 => Color::Rgb(150, 190, 225),
-        26..=50 => Color::Rgb(95, 150, 215),
-        51..=75 => Color::Rgb(55, 105, 200),
-        _ => Color::Rgb(35, 70, 175),
+    let score = ((p * 0.6 + a * 0.4) * 100.0).clamp(0.0, 100.0) as i64;
+    match score {
+        ..=15 => Color::Rgb(200, 222, 245),
+        16..=30 => Color::Rgb(158, 196, 236),
+        31..=45 => Color::Rgb(112, 166, 224),
+        46..=60 => Color::Rgb(72, 132, 208),
+        61..=78 => Color::Rgb(44, 92, 184),
+        _ => Color::Rgb(26, 56, 150),
     }
 }
 
@@ -1069,6 +1096,17 @@ fn ti(v: f64) -> i64 {
 
 fn prob_str(p: Option<i64>) -> String {
     p.map(|x| format!("{x}%")).unwrap_or_else(|| "-".into())
+}
+
+/// Compact precipitation amount with its unit, e.g. "0mm", "3.2mm", "12mm".
+fn fmt_precip(v: f64, unit: &str) -> String {
+    if v < 0.05 {
+        format!("0{unit}")
+    } else if v < 10.0 {
+        format!("{v:.1}{unit}")
+    } else {
+        format!("{v:.0}{unit}")
+    }
 }
 
 fn dur_hm(secs: f64) -> String {
