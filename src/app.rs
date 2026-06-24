@@ -262,11 +262,11 @@ impl App {
                 self.modal = Some(Modal::Help);
                 Action::None
             }
-            KeyCode::Tab => {
+            KeyCode::Tab | KeyCode::Char('l') | KeyCode::Right => {
                 self.focus = self.focus.next(false);
                 Action::None
             }
-            KeyCode::BackTab => {
+            KeyCode::BackTab | KeyCode::Char('h') | KeyCode::Left => {
                 self.focus = self.focus.next(true);
                 Action::None
             }
@@ -302,14 +302,6 @@ impl App {
                 self.last_refresh = Instant::now();
                 self.persist();
                 Action::Refresh
-            }
-            KeyCode::Char('h') | KeyCode::Left => {
-                self.hour_offset = self.hour_offset.saturating_sub(1);
-                Action::None
-            }
-            KeyCode::Char('l') | KeyCode::Right => {
-                self.hour_offset = (self.hour_offset + 1).min(23);
-                Action::None
             }
             KeyCode::Char('j') | KeyCode::Down => {
                 self.move_down();

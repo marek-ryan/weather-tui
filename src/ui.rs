@@ -310,13 +310,23 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
         return;
     }
 
-    let cell = 7usize;
-    let cols = (inner.width as usize / cell).max(1);
-    let start = app.hour_offset.min(hours.len().saturating_sub(1));
-    let end = (start + cols).min(hours.len());
-    let visible = &hours[start..end];
+    let num = hours.len();
+    let avail = inner.width as usize;
+    let min_cell = 5usize;
+
+    // Show the whole day at once when it fits; otherwise window to the current
+    // hour and let j/k scroll within the Hourly pane.
+    let (cell, start, vis) = if num * min_cell <= avail {
+        ((avail / num).clamp(min_cell, 8), 0, num)
+    } else {
+        let cols = (avail / min_cell).max(1);
+        (min_cell, app.hour_offset.min(num - cols), cols)
+    };
+    let visible = &hours[start..(start + vis).min(num)];
+
     let now = Local::now().naive_local();
     let imperial = app.units == Units::Imperial;
+    let now_bg = Color::Rgb(34, 52, 64);
 
     let mut times = Vec::new();
     let mut symbols = Vec::new();
@@ -325,26 +335,29 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
     let mut probs = Vec::new();
     for h in visible {
         let is_now = h.time.date() == now.date() && h.time.hour() == now.hour();
-        let time_style = if is_now {
-            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
+        // A tinted background runs down the whole current-hour column.
+        let base = if is_now {
+            Style::default().bg(now_bg)
         } else {
-            Style::default().fg(Color::Gray)
+            Style::default()
         };
-        times.push(Span::styled(center(&format!("{:02}:00", h.time.hour()), cell), time_style));
+        let time_style = if is_now {
+            base.fg(ACCENT).add_modifier(Modifier::BOLD)
+        } else {
+            base.fg(Color::Gray)
+        };
+        times.push(Span::styled(center(&format!("{:02}", h.time.hour()), cell), time_style));
         symbols.push(Span::styled(
             center(icons::weather_icon(h.code, true, app.icons), cell),
-            Style::default().fg(ACCENT),
+            base.fg(ACCENT),
         ));
         temps.push(Span::styled(
             center(&format!("{}\u{b0}", ti(h.temp)), cell),
-            Style::default().fg(art::temp_color(h.temp, imperial)).add_modifier(Modifier::BOLD),
+            base.fg(art::temp_color(h.temp, imperial)).add_modifier(Modifier::BOLD),
         ));
         let frac = h.precip_prob.unwrap_or(0) as f64 / 100.0;
-        bars.push(Span::styled(
-            center(&art::vbar(frac).to_string(), cell),
-            Style::default().fg(PRECIP),
-        ));
-        probs.push(Span::styled(center(&prob_str(h.precip_prob), cell), Style::default().fg(PRECIP)));
+        bars.push(Span::styled(center(&art::vbar(frac).to_string(), cell), base.fg(PRECIP)));
+        probs.push(Span::styled(center(&prob_str(h.precip_prob), cell), base.fg(PRECIP)));
     }
 
     if let Some(g) = gfx.as_mut() {
@@ -807,9 +820,9 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
         Modal::Help => {
             let lines: Vec<Line> = [
                 "Navigation",
+                "  h / l  \u{2190}/\u{2192}      switch panes",
+                "  j / k             move / scroll in pane",
                 "  tab / shift-tab   cycle panes",
-                "  j / k             move in focused pane",
-                "  h / l  \u{2190}/\u{2192}      scroll hourly",
                 "  t / home          jump to today + now",
                 "",
                 "Locations",
@@ -888,7 +901,7 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
 
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let hint = format!(
-        " tab panes \u{b7} j/k {} \u{b7} h/l hours \u{b7} t today \u{b7} s swap \u{b7} x compare \u{b7} g goto \u{b7} a add \u{b7} r refresh \u{b7} u units \u{b7} ? help \u{b7} q quit",
+        " h/l panes \u{b7} j/k {} \u{b7} t today \u{b7} s swap \u{b7} x compare \u{b7} g goto \u{b7} a add \u{b7} r refresh \u{b7} u units \u{b7} ? help \u{b7} q quit",
         app.focus.hint()
     );
     f.render_widget(
