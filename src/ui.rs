@@ -326,8 +326,6 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
 
     let now = Local::now().naive_local();
     let imperial = app.units == Units::Imperial;
-    let now_bg = Color::Rgb(34, 52, 64);
-
     let mut times = Vec::new();
     let mut symbols = Vec::new();
     let mut temps = Vec::new();
@@ -335,29 +333,35 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
     let mut probs = Vec::new();
     for h in visible {
         let is_now = h.time.date() == now.date() && h.time.hour() == now.hour();
-        // A tinted background runs down the whole current-hour column.
-        let base = if is_now {
-            Style::default().bg(now_bg)
-        } else {
-            Style::default()
-        };
+        // The current hour reads as an inverted accent block; its column is bold.
+        let emph = if is_now { Modifier::BOLD } else { Modifier::empty() };
         let time_style = if is_now {
-            base.fg(ACCENT).add_modifier(Modifier::BOLD)
+            Style::default()
+                .fg(ACCENT)
+                .add_modifier(Modifier::REVERSED | Modifier::BOLD)
         } else {
-            base.fg(Color::Gray)
+            Style::default().fg(Color::Gray)
         };
         times.push(Span::styled(center(&format!("{:02}", h.time.hour()), cell), time_style));
         symbols.push(Span::styled(
             center(icons::weather_icon(h.code, true, app.icons), cell),
-            base.fg(ACCENT),
+            Style::default().fg(ACCENT).add_modifier(emph),
         ));
         temps.push(Span::styled(
             center(&format!("{}\u{b0}", ti(h.temp)), cell),
-            base.fg(art::temp_color(h.temp, imperial)).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(art::temp_color(h.temp, imperial))
+                .add_modifier(Modifier::BOLD),
         ));
         let frac = h.precip_prob.unwrap_or(0) as f64 / 100.0;
-        bars.push(Span::styled(center(&art::vbar(frac).to_string(), cell), base.fg(PRECIP)));
-        probs.push(Span::styled(center(&prob_str(h.precip_prob), cell), base.fg(PRECIP)));
+        bars.push(Span::styled(
+            center(&art::vbar(frac).to_string(), cell),
+            Style::default().fg(PRECIP).add_modifier(emph),
+        ));
+        probs.push(Span::styled(
+            center(&prob_str(h.precip_prob), cell),
+            Style::default().fg(PRECIP).add_modifier(emph),
+        ));
     }
 
     if let Some(g) = gfx.as_mut() {

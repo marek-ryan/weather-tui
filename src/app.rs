@@ -196,7 +196,9 @@ impl App {
     /// Position the hourly window: the current hour for today, midnight otherwise.
     fn reset_hours(&mut self) {
         self.hour_offset = if self.selected_day == 0 {
-            Local::now().hour() as usize
+            // Keep a couple of hours of lead-in to the left of "now" so the
+            // highlighted current hour is easy to spot rather than flush-left.
+            (Local::now().hour() as usize).saturating_sub(2)
         } else {
             0
         };
