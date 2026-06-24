@@ -50,7 +50,11 @@ struct Slot {
     key: &'static str,
     proto: ThreadProtocol,
     rx: Receiver<Result<ResizeResponse, Errors>>,
+    fails: u8,
 }
+
+/// Consecutive encode failures before a slot gives up and stays blank.
+const MAX_ENCODE_FAILS: u8 = 3;
 
 pub struct Graphics {
     picker: Picker,
@@ -98,6 +102,7 @@ impl Graphics {
             key,
             proto: ThreadProtocol::new(tx_req, Some(proto)),
             rx: rx_resp,
+            fails: 0,
         }
     }
 
@@ -120,6 +125,7 @@ impl Graphics {
                     if let Some(s) = self.slots.get_mut(slot) {
                         s.proto.replace_protocol(proto);
                         s.key = key;
+                        s.fails = 0;
                     }
                 }
             }
@@ -134,8 +140,22 @@ impl Graphics {
         if let Some(s) = self.slots.get_mut(slot) {
             // Fold in any encodes the worker finished since the last frame.
             while let Ok(done) = s.rx.try_recv() {
-                if let Ok(resp) = done {
-                    s.proto.update_resized_protocol(resp);
+                match done {
+                    Ok(resp) => {
+                        s.proto.update_resized_protocol(resp);
+                        s.fails = 0;
+                    }
+                    Err(_) => {
+                        // A failed encode consumes the protocol, which would leave
+                        // the slot blank forever; reinstall from the cached image
+                        // so the next frame retries.
+                        s.fails = s.fails.saturating_add(1);
+                        if s.fails < MAX_ENCODE_FAILS
+                            && let Some(img) = self.images.get(s.key).cloned()
+                        {
+                            s.proto.replace_protocol(self.picker.new_resize_protocol(img));
+                        }
+                    }
                 }
             }
             f.render_stateful_widget(StatefulImage::<ThreadProtocol>::new(), area, &mut s.proto);

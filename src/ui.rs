@@ -419,10 +419,10 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
         return;
     }
 
-    // Fixed-width prefix (38 cols); the precip line fills the rest of the row.
+    // Fixed-width prefix (44 cols); the precip line fills the rest of the row.
     let content_w = (area.width as usize).saturating_sub(2 + 2 + 2);
     let bar_w = content_w
-        .saturating_sub(38)
+        .saturating_sub(44)
         .min(content_w * 7 / 10)
         .max(4);
     let unit = app.units.precip_label();
@@ -447,9 +447,10 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
                 .map(|p| format!("{p}%"))
                 .unwrap_or_else(|| "-".into());
             let (_, icon_color) = art::condition_art(day.code, true);
+            let date = day.date.format("%e %b").to_string();
             let mut spans = vec![
                 Span::styled(format!("{label:<5}"), label_style),
-                Span::raw("  "),
+                Span::styled(format!(" {date:<6} "), Style::default().fg(DIM)),
                 Span::styled(
                     icons::weather_icon(day.code, true, app.icons),
                     Style::default().fg(icon_color).add_modifier(Modifier::BOLD),
@@ -559,12 +560,14 @@ fn draw_days_images(
             .precip_prob
             .map(|p| format!("{p}%"))
             .unwrap_or_else(|| "-".into());
+        let date = day.date.format("%e %b").to_string();
         let line1 = Line::from(vec![
             Span::styled(
                 if selected { "\u{275a} " } else { "  " },
                 Style::default().fg(ACCENT),
             ),
             Span::styled(format!("{label:<5}"), label_style),
+            Span::styled(format!(" {date:<6} "), Style::default().fg(DIM)),
             Span::styled(
                 format!("{:>2}", ti(day.tmax)),
                 Style::default().fg(art::temp_color(day.tmax, imperial)),
