@@ -106,8 +106,14 @@ fn draw_locations(f: &mut Frame, app: &App, area: Rect) {
             if i == app.compare_idx {
                 marks.push('C');
             }
+            // Accent only the selected name; temperatures keep their heat color.
+            let name_style = if i == app.main_idx {
+                Style::default().fg(ACCENT)
+            } else {
+                Style::default()
+            };
             Line::from(vec![
-                Span::raw(format!("{:<13}", truncate(&ls.loc.name, 13))),
+                Span::styled(format!("{:<13}", truncate(&ls.loc.name, 13)), name_style),
                 Span::styled(format!("{temp:>4}"), Style::default().fg(tcolor)),
                 Span::styled(format!(" {marks:<2}"), Style::default().fg(ACCENT)),
             ])
@@ -119,7 +125,7 @@ fn draw_locations(f: &mut Frame, app: &App, area: Rect) {
     state.select(Some(app.main_idx));
     let list = List::new(items)
         .block(pane(&titled(app, Metric::Marker, "Locations"), focused))
-        .highlight_style(Style::default().add_modifier(Modifier::BOLD).fg(ACCENT))
+        .highlight_style(Style::default().add_modifier(Modifier::BOLD))
         .highlight_symbol("\u{275a} ");
     f.render_stateful_widget(list, area, &mut state);
 }
