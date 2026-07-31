@@ -910,6 +910,7 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
                 row("x", "change compare location"),
                 row("g", "go to a location"),
                 row("a", "add a location (search)"),
+                row("d", "delete the current location"),
                 Line::from(""),
                 section("View"),
                 row("u", "units: metric / imperial"),
@@ -976,12 +977,35 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
             f.render_widget(Clear, rect);
             f.render_widget(Paragraph::new(lines).block(modal_block("Add location")), rect);
         }
+        Modal::Delete { idx } => {
+            let Some(ls) = app.locations.get(*idx) else {
+                return;
+            };
+            let lines = vec![
+                Line::from(vec![
+                    Span::styled("remove ", Style::default().fg(Color::Gray)),
+                    Span::styled(
+                        ls.loc.name.clone(),
+                        Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled("?", Style::default().fg(Color::Gray)),
+                ]),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "y / Enter confirm \u{b7} any other key cancel",
+                    Style::default().fg(DIM),
+                )),
+            ];
+            let rect = centered(area, 44, lines.len() as u16 + 2);
+            f.render_widget(Clear, rect);
+            f.render_widget(Paragraph::new(lines).block(modal_block("Delete location")), rect);
+        }
     }
 }
 
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let hint = format!(
-        " h/l panes \u{b7} j/k {} \u{b7} t today \u{b7} s next loc \u{b7} x compare \u{b7} g goto \u{b7} a add \u{b7} r refresh \u{b7} u units \u{b7} ? help \u{b7} q quit",
+        " h/l panes \u{b7} j/k {} \u{b7} t today \u{b7} s next loc \u{b7} x compare \u{b7} g goto \u{b7} a add \u{b7} d del \u{b7} r refresh \u{b7} u units \u{b7} ? help \u{b7} q quit",
         app.focus.hint()
     );
     f.render_widget(

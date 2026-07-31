@@ -58,6 +58,7 @@ s                 swap main and compare locations
 x                 cycle the compare location
 g                 go to a location (picker)
 a                 add a location (search by name)
+d                 delete the current location (confirm)
 u                 toggle metric / imperial
 r                 refresh now
 ?                 help
@@ -84,7 +85,7 @@ lon = -0.12574
 country = "United Kingdom"
 ```
 
-Locations added in-app (`a`) are written back here. The `nerd` icon set needs a
+Locations added or deleted in-app (`a` / `d`) are written back here. The `nerd` icon set needs a
 Nerd Font in your terminal; `emoji` and `ascii` work anywhere.
 
 With `graphics = "auto"`, the hero, hourly and days panes render real image icons

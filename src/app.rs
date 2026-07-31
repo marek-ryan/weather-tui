@@ -71,6 +71,7 @@ pub enum Modal {
     Help,
     Goto { selected: usize },
     Add(AddModal),
+    Delete { idx: usize },
 }
 
 /// Side effect the event loop must carry out (all network work).
@@ -300,6 +301,13 @@ impl App {
                 self.modal = Some(Modal::Add(AddModal::default()));
                 Action::None
             }
+            KeyCode::Char('d') => {
+                // Keep at least one location; there is nothing to show without one.
+                if self.locations.len() > 1 {
+                    self.modal = Some(Modal::Delete { idx: self.main_idx });
+                }
+                Action::None
+            }
             KeyCode::Char('r') => {
                 self.mark_loading_all();
                 self.last_refresh = Instant::now();
@@ -463,8 +471,39 @@ impl App {
                 }
                 _ => Action::None,
             },
+            Some(Modal::Delete { idx }) => {
+                let idx = *idx;
+                match key.code {
+                    KeyCode::Char('y') | KeyCode::Char('d') | KeyCode::Enter => {
+                        self.modal = None;
+                        self.remove_location(idx);
+                    }
+                    _ => self.modal = None,
+                }
+                Action::None
+            }
             None => Action::None,
         }
+    }
+
+    fn remove_location(&mut self, idx: usize) {
+        if self.locations.len() <= 1 || idx >= self.locations.len() {
+            return;
+        }
+        self.locations.remove(idx);
+        let last = self.locations.len() - 1;
+        let shift = |i: usize| if i > idx { i - 1 } else { i.min(last) };
+        self.main_idx = shift(self.main_idx);
+        self.compare_idx = shift(self.compare_idx);
+        if self.compare_idx == self.main_idx && self.locations.len() > 1 {
+            self.compare_idx = (self.main_idx + 1) % self.locations.len();
+        }
+        let max = self.main_days_len().saturating_sub(1);
+        if self.selected_day > max {
+            self.selected_day = max;
+        }
+        self.reset_hours();
+        self.persist();
     }
 
     fn add_location(&mut self, r: GeoResult) -> Action {
