@@ -558,3 +558,84 @@ impl App {
         Action::Fetch(idx)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+
+    fn app() -> App {
+        App::new(
+            Config::default(),
+            std::env::temp_dir().join("weather-app-key-test.toml"),
+        )
+    }
+
+    fn press(app: &mut App, code: KeyCode) {
+        app.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
+    }
+
+    fn query(app: &App) -> &str {
+        match &app.modal {
+            Some(Modal::Help { query, .. }) => query,
+            _ => panic!("the cheat sheet is not open"),
+        }
+    }
+
+    #[test]
+    fn the_sheet_opens_on_question_and_closes_on_esc() {
+        let mut app = app();
+        press(&mut app, KeyCode::Char('?'));
+        assert_eq!(query(&app), "");
+        press(&mut app, KeyCode::Esc);
+        assert!(app.modal.is_none());
+    }
+
+    #[test]
+    fn typing_builds_the_query_and_backspace_takes_it_back() {
+        let mut app = app();
+        press(&mut app, KeyCode::Char('?'));
+        for c in "rain".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert_eq!(query(&app), "rain");
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(query(&app), "rai");
+    }
+
+    /// The keys that normally act on the dashboard have to reach the filter
+    /// instead, or half the alphabet would close the sheet under you.
+    #[test]
+    fn a_dashboard_key_only_filters() {
+        let mut app = app();
+        let before = app.main_idx;
+        press(&mut app, KeyCode::Char('?'));
+        press(&mut app, KeyCode::Char('s'));
+        assert_eq!(query(&app), "s");
+        assert_eq!(app.main_idx, before);
+    }
+
+    #[test]
+    fn ctrl_c_still_quits_from_the_sheet() {
+        let mut app = app();
+        press(&mut app, KeyCode::Char('?'));
+        app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn paging_moves_the_scroll_and_a_new_query_resets_it() {
+        let mut app = app();
+        press(&mut app, KeyCode::Char('?'));
+        press(&mut app, KeyCode::PageDown);
+        match &app.modal {
+            Some(Modal::Help { scroll, .. }) => assert_eq!(*scroll, HELP_PAGE),
+            _ => panic!("the cheat sheet is not open"),
+        }
+        press(&mut app, KeyCode::Char('u'));
+        match &app.modal {
+            Some(Modal::Help { scroll, .. }) => assert_eq!(*scroll, 0),
+            _ => panic!("the cheat sheet is not open"),
+        }
+    }
+}

@@ -1249,3 +1249,73 @@ fn aqi_color(aqi: f64) -> Color {
         _ => Color::Rgb(235, 90, 70),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    /// Draw the whole interface into a test backend and read the screen back.
+    fn screen(app: &mut App) -> String {
+        let mut term = Terminal::new(TestBackend::new(100, 44)).unwrap();
+        let mut gfx = None;
+        term.draw(|f| render(f, app, &mut gfx)).unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .filter_map(|x| buf.cell((x, y)).map(|c| c.symbol()))
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn press(app: &mut App, code: KeyCode) {
+        app.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
+    }
+
+    #[test]
+    fn the_sheet_opens_filters_as_you_type_and_closes() {
+        let mut app = App::new(
+            Config::default(),
+            std::env::temp_dir().join("weather-app-ui-test.toml"),
+        );
+        assert!(!screen(&mut app).contains("GLOBAL"));
+
+        press(&mut app, KeyCode::Char('?'));
+        let open = screen(&mut app);
+        assert!(open.contains("GLOBAL"), "{open}");
+        assert!(open.contains("PANES"), "{open}");
+        assert!(open.contains("type to filter"), "{open}");
+
+        press(&mut app, KeyCode::Char('u'));
+        let filtered = screen(&mut app);
+        assert!(filtered.contains("filter: u"), "{filtered}");
+        assert!(filtered.contains("units: metric / imperial"), "{filtered}");
+        assert!(!filtered.contains("PANES"), "{filtered}");
+
+        press(&mut app, KeyCode::Backspace);
+        assert!(screen(&mut app).contains("PANES"));
+
+        press(&mut app, KeyCode::Esc);
+        assert!(!screen(&mut app).contains("GLOBAL"));
+    }
+
+    #[test]
+    fn a_query_with_no_hits_says_so_on_screen() {
+        let mut app = App::new(
+            Config::default(),
+            std::env::temp_dir().join("weather-app-ui-test.toml"),
+        );
+        press(&mut app, KeyCode::Char('?'));
+        for c in "zzzz".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        let out = screen(&mut app);
+        assert!(out.contains("nothing matches"), "{out}");
+    }
+}

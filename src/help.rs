@@ -153,3 +153,155 @@ pub fn sheet(query: &str) -> Vec<Row> {
     }
     rows
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(rows: &[Row]) -> String {
+        rows.iter()
+            .map(|row| match row {
+                Row::Section(t) => format!("{t}\n"),
+                Row::Entry { keys, desc } => format!("{keys}  {desc}\n"),
+                Row::Note(t) => format!("{t}\n"),
+                Row::Blank => "\n".into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn spaced_separators_split_but_a_bare_one_does_not() {
+        assert_eq!(key_tokens("j / k").collect::<Vec<_>>(), ["j", "k"]);
+        assert_eq!(key_tokens("/").collect::<Vec<_>>(), ["/"]);
+        assert_eq!(key_tokens("ctrl+c").collect::<Vec<_>>(), ["ctrl+c"]);
+        assert_eq!(
+            key_tokens("j / k / ↓ / ↑").collect::<Vec<_>>(),
+            ["j", "k", "↓", "↑"]
+        );
+    }
+
+    #[test]
+    fn a_single_character_looks_up_a_key() {
+        let rows = sheet("u");
+        let out = text(&rows);
+        assert!(out.contains("units: metric / imperial"), "{out}");
+        // 'u' appears in "today and the current hour" but that is not the key.
+        assert!(!out.contains("today and the current hour"), "{out}");
+    }
+
+    #[test]
+    fn a_longer_search_matches_words_too() {
+        let out = text(&sheet("compare"));
+        assert!(out.contains("change the compare location"), "{out}");
+        assert!(!out.contains("this cheat sheet"), "{out}");
+    }
+
+    #[test]
+    fn an_unfiltered_sheet_keeps_every_section_and_its_prose() {
+        let out = text(&sheet(""));
+        for (title, _) in SECTIONS {
+            assert!(out.contains(title), "missing section {title}");
+        }
+        assert!(out.contains("The main pane, with a compare pane beside it."));
+    }
+
+    #[test]
+    fn a_search_with_no_hits_says_so() {
+        let rows = sheet("zzzz");
+        assert_eq!(rows.len(), 1);
+        assert!(text(&rows).contains("nothing matches \"zzzz\""));
+    }
+
+    #[test]
+    fn a_section_with_no_hits_disappears() {
+        let out = text(&sheet("refresh"));
+        assert!(out.contains("GLOBAL"), "{out}");
+        assert!(!out.contains("PANES"), "{out}");
+    }
+
+    #[test]
+    fn keys_are_padded_per_section_not_across_the_sheet() {
+        let rows = sheet("");
+        let global = rows
+            .iter()
+            .find_map(|row| match row {
+                Row::Entry { keys, desc } if *desc == "this cheat sheet" => Some(keys),
+                _ => None,
+            })
+            .expect("the ? binding");
+        let panes = rows
+            .iter()
+            .find_map(|row| match row {
+                Row::Entry { keys, desc } if *desc == "next / previous pane" => Some(keys),
+                _ => None,
+            })
+            .expect("the tab binding");
+        assert_eq!(global.chars().count(), "q / ctrl+c".chars().count());
+        assert_eq!(panes.chars().count(), "tab / shift-tab".chars().count());
+    }
+
+    /// Every key the app actually handles has to appear in the sheet. An
+    /// undocumented key is a key nobody finds.
+    #[test]
+    fn every_handled_key_is_documented() {
+        let documented: Vec<String> = SECTIONS
+            .iter()
+            .flat_map(|(_, entries)| entries.iter())
+            .flat_map(|(keys, _)| key_tokens(keys))
+            .map(str::to_lowercase)
+            .collect();
+        let documents = |key: &str| {
+            documented
+                .iter()
+                .any(|t| t == key || t.rsplit('+').next() == Some(key))
+        };
+
+        let missing: Vec<String> = handled_keys(include_str!("app.rs"))
+            .into_iter()
+            .filter(|k| !documents(k))
+            .collect();
+        assert!(missing.is_empty(), "undocumented keys: {missing:?}");
+    }
+
+    /// Pull every `KeyCode` the source matches on out of app.rs. Rust has no
+    /// binding table to walk, so the match arms are the declaration.
+    fn handled_keys(src: &str) -> Vec<String> {
+        // The tests below press keys too; only the real handlers count.
+        let src = src.split("#[cfg(test)]").next().unwrap_or(src);
+        let mut keys = Vec::new();
+        for tail in src.split("KeyCode::").skip(1) {
+            let name: String = tail
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            let arg = tail[name.len()..].trim_start();
+            let key = match name.as_str() {
+                // Char(c) binds anything typed; only literals are bindings.
+                "Char" => match arg.strip_prefix("('") {
+                    Some(rest) => rest.chars().next().map(String::from),
+                    None => None,
+                },
+                "Tab" => Some("tab".into()),
+                "BackTab" => Some("shift-tab".into()),
+                "Esc" => Some("esc".into()),
+                "Enter" => Some("enter".into()),
+                "Backspace" => Some("backspace".into()),
+                "Left" => Some("←".into()),
+                "Right" => Some("→".into()),
+                "Up" => Some("↑".into()),
+                "Down" => Some("↓".into()),
+                "Home" => Some("home".into()),
+                "PageUp" => Some("pgup".into()),
+                "PageDown" => Some("pgdn".into()),
+                _ => None,
+            };
+            if let Some(k) = key
+                && !keys.contains(&k)
+            {
+                keys.push(k);
+            }
+        }
+        assert!(keys.len() > 10, "the scan found almost nothing: {keys:?}");
+        keys
+    }
+}
