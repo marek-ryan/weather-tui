@@ -13,7 +13,7 @@ use crate::app::{App, Focus, LoadState, Modal};
 use crate::art;
 use crate::config::Units;
 use crate::graphics::Graphics;
-use crate::help::{self, Row};
+use crate::help::{self, CardLine, Entry};
 use crate::icons::{self, Metric};
 use crate::model::{DayPoint, HourPoint, WeatherData};
 
@@ -27,9 +27,9 @@ const SUNSET: Color = Color::Rgb(255, 142, 60);
 const POLLEN: Color = Color::Rgb(120, 200, 120);
 const VALUE: Color = Color::Rgb(208, 214, 222);
 
-const HELP_WIDTH: u16 = 60;
-// Two border rows plus the filter line.
-const HELP_CHROME: u16 = 3;
+// A key reads as a physical key: light text on a raised block.
+const KEY_FG: Color = Color::Rgb(235, 219, 178);
+const KEY_BG: Color = Color::Rgb(60, 56, 54);
 
 pub fn render(f: &mut Frame, app: &mut App, gfx: &mut Option<Graphics>) {
     let area = f.area();
@@ -45,14 +45,6 @@ pub fn render(f: &mut Frame, app: &mut App, gfx: &mut Option<Graphics>) {
             area,
         );
         return;
-    }
-
-    // Only the renderer knows how much of the sheet fits, so the scroll is
-    // pinned to the content here rather than in the key handler.
-    if let Some(Modal::Help { query, scroll }) = &mut app.modal {
-        let rows = help::sheet(query).len();
-        let visible = help_rect(area, rows).height.saturating_sub(HELP_CHROME);
-        *scroll = (*scroll).min(rows.saturating_sub(visible as usize) as u16);
     }
 
     let root = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(area);
@@ -1036,7 +1028,7 @@ fn compare_lines(app: &App, d: &WeatherData) -> Vec<Line<'static>> {
 
 fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
     match modal {
-        Modal::Help { query, scroll } => draw_help(f, query, *scroll, area),
+        Modal::Help { query } => draw_help(f, query, area),
         Modal::Goto { selected } => {
             let items: Vec<ListItem> = app
                 .locations
@@ -1132,68 +1124,180 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
     }
 }
 
-/// The cheat sheet: a filter line above the sections that survive it.
-fn draw_help(f: &mut Frame, query: &str, scroll: u16, area: Rect) {
-    let head = Style::default().fg(ACCENT).add_modifier(Modifier::BOLD);
-    let key = Style::default().fg(ACCENT);
-    let txt = Style::default().fg(Color::Gray);
+/// The cheat sheet: a search line over a grid of titled cards.
+///
+/// Full screen on purpose. Seeing every binding at once is the point, so
+/// there is nothing to scroll and nothing to page through.
+fn draw_help(f: &mut Frame, query: &str, area: Rect) {
+    let accent = Style::default().fg(ACCENT).add_modifier(Modifier::BOLD);
     let dim = Style::default().fg(DIM);
 
-    let rows = help::sheet(query);
-    let body: Vec<Line> = rows
-        .iter()
-        .map(|row| match row {
-            Row::Section(title) => Line::from(Span::styled(*title, head)),
-            Row::Entry { keys, desc } => Line::from(vec![
-                Span::raw("  "),
-                Span::styled(format!("{keys}  "), key),
-                Span::styled(*desc, txt),
-            ]),
-            Row::Note(text) => Line::from(Span::styled(format!("  {text}"), dim)),
-            Row::Blank => Line::from(""),
-        })
-        .collect();
+    f.render_widget(Clear, area);
+    let rows = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .horizontal_margin(2)
+    .split(area);
 
-    let hint = if query.is_empty() {
-        "  type to filter \u{b7} esc to close"
+    let width = rows[0].width;
+    f.render_widget(
+        Paragraph::new(split_line(
+            width,
+            vec![Span::styled("KEYBOARD SHORTCUTS", accent)],
+            Span::styled("? esc \u{2014} close", dim),
+        )),
+        rows[0],
+    );
+
+    let total = help::binding_count("");
+    let shown = help::binding_count(query);
+    let count = if query.trim().is_empty() || shown == total {
+        format!("{total} bindings")
     } else {
-        "  esc to close"
+        format!("{shown} of {total} bindings")
     };
-    let filter = vec![
-        Span::styled("filter: ", dim),
+    let typed = if query.is_empty() {
+        Span::styled(
+            "\u{2588}  a key or a word, e.g. j, tab, locations",
+            Style::default().fg(DIM),
+        )
+    } else {
         Span::styled(
             format!("{query}\u{2588}"),
             Style::default().fg(Color::White),
-        ),
-        Span::styled(hint, dim),
-    ];
+        )
+    };
+    let search = vec![Span::styled("search  ", dim), typed];
+    f.render_widget(
+        Paragraph::new(split_line(width, search, Span::styled(count, dim))),
+        rows[1],
+    );
 
-    let rect = help_rect(area, rows.len());
-    let visible = rect.height.saturating_sub(HELP_CHROME) as usize;
-    let mut block = modal_block("Help");
-    if rows.len() > visible {
-        block = block.title_bottom(Span::styled(
-            format!(
-                " {}/{} \u{2193}\u{2191} scroll ",
-                scroll as usize + visible,
-                rows.len()
-            ),
-            dim,
-        ));
+    let sections = help::filtered(query);
+    if sections.is_empty() {
+        let lines: Vec<Line> = help::empty_lines(query)
+            .into_iter()
+            .map(|l| Line::from(Span::styled(l, dim)))
+            .collect();
+        f.render_widget(Paragraph::new(lines), rows[3]);
+        return;
     }
-    let inner = block.inner(rect);
 
-    f.render_widget(Clear, rect);
-    f.render_widget(block, rect);
-    let parts = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(inner);
-    f.render_widget(Paragraph::new(Line::from(filter)), parts[0]);
-    f.render_widget(Paragraph::new(body).scroll((scroll, 0)), parts[1]);
+    let columns = help::distribute(&sections, help::columns_for(area.width));
+    let lanes = Layout::horizontal(vec![Constraint::Fill(1); columns.len()])
+        .spacing(1)
+        .split(rows[3]);
+
+    // Ask for more rows than a lane has and the solver shrinks every card in
+    // it, which quietly saws bindings off the bottom of a card that still
+    // looks whole. Drop the cards that do not fit instead, and say so.
+    let mut grid = rows[3].height;
+    let mut shown = fitting(&columns, &lanes, grid);
+    let dealt: usize = columns.iter().map(Vec::len).sum();
+    let hidden = dealt - shown.iter().sum::<usize>();
+    if hidden > 0 {
+        grid = grid.saturating_sub(1);
+        shown = fitting(&columns, &lanes, grid);
+    }
+
+    for ((lane, cards), fits) in lanes.iter().zip(&columns).zip(shown) {
+        // The remainder is left empty rather than stretching the cards, and
+        // an empty lane still holds its width so one match keeps its size.
+        let inner = lane.width.saturating_sub(4) as usize;
+        let cards = &cards[..fits];
+        let mut heights: Vec<Constraint> = cards
+            .iter()
+            .map(|(_, entries)| Constraint::Length(help::card_height(entries, inner)))
+            .collect();
+        heights.push(Constraint::Min(0));
+        let slots = Layout::vertical(heights).split(Rect {
+            height: grid,
+            ..*lane
+        });
+        for (slot, (title, entries)) in slots.iter().zip(cards) {
+            draw_help_card(f, *slot, title, entries, inner);
+        }
+    }
+
+    if hidden > 0 {
+        let note = Rect {
+            y: rows[3].y + grid,
+            height: 1,
+            ..rows[3]
+        };
+        let what = if hidden == 1 {
+            "1 card does not fit".to_string()
+        } else {
+            format!("{hidden} cards do not fit")
+        };
+        f.render_widget(
+            Paragraph::new(Span::styled(
+                format!("{what} \u{2014} resize the terminal, or search"),
+                dim,
+            )),
+            note,
+        );
+    }
 }
 
-/// Sized to the filtered sheet, clamped to the screen.
-fn help_rect(area: Rect, rows: usize) -> Rect {
-    let height = (rows as u16).saturating_add(HELP_CHROME).min(area.height);
-    centered(area, HELP_WIDTH, height)
+/// How many cards from the top of each column fit their lane whole.
+fn fitting(columns: &[Vec<help::Section>], lanes: &[Rect], height: u16) -> Vec<usize> {
+    lanes
+        .iter()
+        .zip(columns)
+        .map(|(lane, cards)| {
+            let inner = lane.width.saturating_sub(4) as usize;
+            let mut used = 0;
+            cards
+                .iter()
+                .take_while(|(_, entries)| {
+                    used += help::card_height(entries, inner);
+                    used <= height
+                })
+                .count()
+        })
+        .collect()
+}
+
+fn draw_help_card(f: &mut Frame, area: Rect, title: &str, entries: &[Entry], inner: usize) {
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(DIM))
+        .padding(Padding::horizontal(1))
+        .title(Span::styled(
+            format!(" {title} "),
+            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+        ));
+    let body: Vec<Line> = help::card_lines(entries, inner)
+        .into_iter()
+        .map(|line| match line {
+            CardLine::Prose(text) => Line::from(Span::styled(text, Style::default().fg(DIM))),
+            CardLine::Continued(text) => {
+                Line::from(Span::styled(text, Style::default().fg(Color::Gray)))
+            }
+            CardLine::Binding { chip, desc } => Line::from(vec![
+                Span::styled(chip, Style::default().fg(KEY_FG).bg(KEY_BG)),
+                Span::raw("  "),
+                Span::styled(desc, Style::default().fg(Color::Gray)),
+            ]),
+        })
+        .collect();
+    f.render_widget(Paragraph::new(body).block(block), area);
+}
+
+/// One line with something at each end.
+fn split_line<'a>(width: u16, mut left: Vec<Span<'a>>, right: Span<'a>) -> Line<'a> {
+    let used: usize = left
+        .iter()
+        .chain(std::iter::once(&right))
+        .map(|s| s.content.chars().count())
+        .sum();
+    left.push(Span::raw(" ".repeat((width as usize).saturating_sub(used))));
+    left.push(right);
+    Line::from(left)
 }
 
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
@@ -1434,9 +1538,16 @@ mod tests {
     use ratatui::backend::TestBackend;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+    fn fresh() -> App {
+        App::new(
+            Config::default(),
+            std::env::temp_dir().join("weather-app-ui-test.toml"),
+        )
+    }
+
     /// Draw the whole interface into a test backend and read the screen back.
-    fn screen(app: &mut App) -> String {
-        let mut term = Terminal::new(TestBackend::new(100, 44)).unwrap();
+    fn screen_at(app: &mut App, width: u16, height: u16) -> Vec<String> {
+        let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
         let mut gfx = None;
         term.draw(|f| render(f, app, &mut gfx)).unwrap();
         let buf = term.backend().buffer().clone();
@@ -1444,34 +1555,91 @@ mod tests {
             .map(|y| {
                 (0..buf.area.width)
                     .filter_map(|x| buf.cell((x, y)).map(|c| c.symbol()))
-                    .collect::<String>()
+                    .collect()
             })
-            .collect::<Vec<_>>()
-            .join("\n")
+            .collect()
+    }
+
+    fn screen(app: &mut App) -> String {
+        screen_at(app, 138, 40).join("\n")
     }
 
     fn press(app: &mut App, code: KeyCode) {
         app.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
     }
 
+    fn type_query(app: &mut App, query: &str) {
+        press(app, KeyCode::Char('?'));
+        for c in query.chars() {
+            press(app, KeyCode::Char(c));
+        }
+    }
+
+    /// The sheet as it is really laid out, for a test to read a card's
+    /// position or width off the screen.
+    fn sheet_at(width: u16, height: u16) -> Vec<String> {
+        let mut app = fresh();
+        press(&mut app, KeyCode::Char('?'));
+        screen_at(&mut app, width, height)
+    }
+
+    /// Box drawing is multi byte, so the screen is read as columns of
+    /// characters rather than of bytes.
+    fn cells(rows: &[String]) -> Vec<Vec<char>> {
+        rows.iter().map(|r| r.chars().collect()).collect()
+    }
+
+    /// Where a card's top left corner sits, and how wide the card is.
+    fn card_box(rows: &[String], title: &str) -> (usize, usize, usize) {
+        let grid = cells(rows);
+        let (y, row) = grid
+            .iter()
+            .enumerate()
+            .find(|(_, r)| r.iter().collect::<String>().contains(title))
+            .unwrap_or_else(|| panic!("no card titled {title}"));
+        let flat: String = row.iter().collect();
+        let at = flat[..flat.find(title).unwrap()].chars().count();
+        let x = row[..at]
+            .iter()
+            .rposition(|c| *c == '\u{256d}')
+            .expect("a rounded top-left corner");
+        let width = row[x..]
+            .iter()
+            .position(|c| *c == '\u{256e}')
+            .expect("a top-right corner")
+            + 1;
+        (y, x, width)
+    }
+
+    /// A card's inner lines, border and padding stripped.
+    fn card_body(rows: &[String], title: &str) -> Vec<String> {
+        let grid = cells(rows);
+        let (y, x, width) = card_box(rows, title);
+        grid[y + 1..]
+            .iter()
+            .take_while(|r| r.get(x) != Some(&'\u{2570}'))
+            .map(|r| r[x + 2..x + width - 2].iter().collect())
+            .collect()
+    }
+
     #[test]
     fn the_sheet_opens_filters_as_you_type_and_closes() {
-        let mut app = App::new(
-            Config::default(),
-            std::env::temp_dir().join("weather-app-ui-test.toml"),
-        );
+        let mut app = fresh();
         assert!(!screen(&mut app).contains("GLOBAL"));
 
         press(&mut app, KeyCode::Char('?'));
         let open = screen(&mut app);
+        assert!(open.contains("KEYBOARD SHORTCUTS"), "{open}");
+        assert!(open.contains("? esc \u{2014} close"), "{open}");
         assert!(open.contains("GLOBAL"), "{open}");
         assert!(open.contains("PANES"), "{open}");
-        assert!(open.contains("type to filter"), "{open}");
+        assert!(open.contains("24 bindings"), "{open}");
 
         press(&mut app, KeyCode::Char('u'));
         let filtered = screen(&mut app);
-        assert!(filtered.contains("filter: u"), "{filtered}");
+        assert!(filtered.contains("search  u"), "{filtered}");
         assert!(filtered.contains("units: metric / imperial"), "{filtered}");
+        assert!(filtered.contains("1 of 24 bindings"), "{filtered}");
         assert!(!filtered.contains("PANES"), "{filtered}");
 
         press(&mut app, KeyCode::Backspace);
@@ -1483,15 +1651,108 @@ mod tests {
 
     #[test]
     fn a_query_with_no_hits_says_so_on_screen() {
-        let mut app = App::new(
-            Config::default(),
-            std::env::temp_dir().join("weather-app-ui-test.toml"),
-        );
-        press(&mut app, KeyCode::Char('?'));
-        for c in "zzzz".chars() {
-            press(&mut app, KeyCode::Char(c));
+        let mut none = fresh();
+        type_query(&mut none, "zzzz");
+        let out = screen(&mut none);
+        assert!(out.contains("nothing matches \"zzzz\""), "{out}");
+        assert!(out.contains("0 of 24 bindings"), "{out}");
+        assert!(!out.contains("looked up as a key"), "{out}");
+
+        let mut single = fresh();
+        type_query(&mut single, "Z");
+        let out = screen(&mut single);
+        assert!(out.contains("nothing matches \"Z\""), "{out}");
+        assert!(out.contains("looked up as a key"), "{out}");
+    }
+
+    /// Every card drawn, titled, and whole: nothing clipped off the bottom of
+    /// a column and nothing squeezed narrower than a card should be.
+    #[test]
+    fn every_card_is_drawn_whole_on_a_full_screen() {
+        let rows = sheet_at(200, 48);
+        let joined = rows.join("\n");
+        for (i, (title, _)) in help::SECTIONS.iter().enumerate() {
+            let (y, _, width) = card_box(&rows, title);
+            let body = card_body(&rows, title);
+            let wanted = help::card_height(&help::filtered("")[i].1, width - 4) as usize - 2;
+            assert_eq!(body.len(), wanted, "{title} is clipped\n{joined}");
+            assert!(
+                y + body.len() + 1 < rows.len(),
+                "{title} runs off the screen"
+            );
+            assert!(width >= 40, "{title} is only {width} wide\n{joined}");
         }
-        let out = screen(&mut app);
-        assert!(out.contains("nothing matches"), "{out}");
+    }
+
+    /// The first card leads, whatever the deal did, and the terminal's width
+    /// decides how many columns there are.
+    #[test]
+    fn the_first_card_leads_at_every_terminal_width() {
+        for (w, h, columns) in [(200u16, 48u16, 4), (138, 40, 3), (100, 30, 2)] {
+            let rows = sheet_at(w, h);
+            let (top, left, _) = card_box(&rows, "GLOBAL");
+            let mut lanes = std::collections::BTreeSet::new();
+            for (title, _) in help::SECTIONS {
+                let (y, x, _) = card_box(&rows, title);
+                assert!(
+                    y >= top && x >= left,
+                    "{title} sits above or left of GLOBAL"
+                );
+                lanes.insert(x);
+            }
+            assert_eq!(lanes.len(), columns, "{w}x{h} laid out {lanes:?}");
+        }
+    }
+
+    /// A card keeps the width its column has, so one hit does not stretch
+    /// across the screen.
+    #[test]
+    fn filtering_to_one_card_does_not_stretch_it() {
+        let full = card_box(&sheet_at(200, 48), "GLOBAL").2;
+        let mut app = fresh();
+        type_query(&mut app, "refresh");
+        let rows = screen_at(&mut app, 200, 48);
+        assert_eq!(card_box(&rows, "GLOBAL").2, full);
+        assert!(!rows.join("\n").contains("PANES"));
+    }
+
+    /// A description too long for its column continues under itself, never
+    /// back at the card's left edge where it would collide with the next key.
+    #[test]
+    fn a_wrapped_description_hangs_under_itself() {
+        let card = card_body(&sheet_at(100, 30), "LOCATIONS");
+        let long = card
+            .iter()
+            .position(|l| l.contains("next main location"))
+            .expect("the s binding");
+        let carried = &card[long + 1];
+        assert!(card[long].trim_end().ends_with("becomes"), "{card:#?}");
+        assert!(carried.trim_start().starts_with("compare"), "{card:#?}");
+        let indent = carried.chars().take_while(|c| *c == ' ').count();
+        assert_eq!(
+            indent,
+            card[long].find('s').expect("the chip") + 4,
+            "{card:#?}"
+        );
+        assert!(card[long + 2].starts_with(" x "), "{card:#?}");
+    }
+
+    /// A column too short for its cards drops the ones that do not fit and
+    /// says so. Letting the layout squeeze them instead sawed bindings off
+    /// the bottom of a card that still looked whole.
+    #[test]
+    fn a_card_that_does_not_fit_is_dropped_whole_and_counted() {
+        let rows = sheet_at(80, 22);
+        let joined = rows.join("\n");
+        assert!(joined.contains("cards do not fit"), "{joined}");
+        // What is drawn is drawn in full.
+        for (i, (title, _)) in help::SECTIONS.iter().enumerate() {
+            if !joined.contains(title) {
+                continue;
+            }
+            let width = card_box(&rows, title).2;
+            let wanted = help::card_height(&help::filtered("")[i].1, width - 4) as usize - 2;
+            assert_eq!(card_body(&rows, title).len(), wanted, "{title}\n{joined}");
+        }
     }
 }

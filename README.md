@@ -61,7 +61,7 @@ a                 add a location (search by name)
 d                 delete the current location (confirm)
 u                 toggle metric / imperial
 r                 refresh now
-?                 cheat sheet — type to filter it, esc closes
+?                 cheat sheet — type to filter it, ? or esc closes
 q / ctrl+c        quit
 ```
 

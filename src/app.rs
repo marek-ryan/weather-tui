@@ -8,9 +8,6 @@ use crate::api::GeoResult;
 use crate::config::{self, Config, GraphicsMode, IconSet, Location, Units};
 use crate::model::WeatherData;
 
-/// Rows a page key moves the cheat sheet.
-const HELP_PAGE: u16 = 10;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
     Locations,
@@ -71,7 +68,7 @@ pub struct AddModal {
 }
 
 pub enum Modal {
-    Help { query: String, scroll: u16 },
+    Help { query: String },
     Goto { selected: usize },
     Add(AddModal),
     Delete { idx: usize },
@@ -277,7 +274,6 @@ impl App {
             KeyCode::Char('?') => {
                 self.modal = Some(Modal::Help {
                     query: String::new(),
-                    scroll: 0,
                 });
                 Action::None
             }
@@ -419,23 +415,16 @@ impl App {
 
     fn handle_modal_key(&mut self, key: KeyEvent) -> Action {
         match self.modal.as_mut() {
-            Some(Modal::Help { query, scroll }) => {
+            Some(Modal::Help { query }) => {
                 match key.code {
-                    KeyCode::Esc => self.modal = None,
-                    // Every printable key is search input: the sheet filters
-                    // as you type instead of hiding behind a search mode.
-                    KeyCode::Char(c) => {
-                        query.push(c);
-                        *scroll = 0;
-                    }
+                    // ? opened the sheet, so ? closes it again.
+                    KeyCode::Esc | KeyCode::Char('?') => self.modal = None,
+                    // Every other printable key is search input: the sheet
+                    // filters as you type instead of hiding behind a mode.
+                    KeyCode::Char(c) => query.push(c),
                     KeyCode::Backspace => {
                         query.pop();
-                        *scroll = 0;
                     }
-                    KeyCode::Down => *scroll = scroll.saturating_add(1),
-                    KeyCode::Up => *scroll = scroll.saturating_sub(1),
-                    KeyCode::PageDown => *scroll = scroll.saturating_add(HELP_PAGE),
-                    KeyCode::PageUp => *scroll = scroll.saturating_sub(HELP_PAGE),
                     _ => {}
                 }
                 Action::None
@@ -650,18 +639,10 @@ mod tests {
     }
 
     #[test]
-    fn paging_moves_the_scroll_and_a_new_query_resets_it() {
+    fn question_mark_toggles_the_sheet_shut_again() {
         let mut app = app();
         press(&mut app, KeyCode::Char('?'));
-        press(&mut app, KeyCode::PageDown);
-        match &app.modal {
-            Some(Modal::Help { scroll, .. }) => assert_eq!(*scroll, HELP_PAGE),
-            _ => panic!("the cheat sheet is not open"),
-        }
-        press(&mut app, KeyCode::Char('u'));
-        match &app.modal {
-            Some(Modal::Help { scroll, .. }) => assert_eq!(*scroll, 0),
-            _ => panic!("the cheat sheet is not open"),
-        }
+        press(&mut app, KeyCode::Char('?'));
+        assert!(app.modal.is_none());
     }
 }
