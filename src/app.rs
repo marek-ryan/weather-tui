@@ -254,17 +254,23 @@ impl App {
         if key.kind == KeyEventKind::Release {
             return Action::None;
         }
+        // The terminal delivers ctrl chords in raw mode, so ctrl+c has to be
+        // answered here or it does nothing. Every other chord is dropped:
+        // without this ctrl+j reads as a bare j and steers the dashboard, and
+        // in the search fields it types the letter.
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            if key.code == KeyCode::Char('c') {
+                self.should_quit = true;
+                return Action::Quit;
+            }
+            return Action::None;
+        }
         if self.modal.is_some() {
             return self.handle_modal_key(key);
         }
 
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Char('q') => {
-                self.should_quit = true;
-                Action::Quit
-            }
-            KeyCode::Char('c') if ctrl => {
                 self.should_quit = true;
                 Action::Quit
             }
@@ -414,13 +420,6 @@ impl App {
     fn handle_modal_key(&mut self, key: KeyEvent) -> Action {
         match self.modal.as_mut() {
             Some(Modal::Help { query, scroll }) => {
-                if key.modifiers.contains(KeyModifiers::CONTROL) {
-                    if key.code == KeyCode::Char('c') {
-                        self.should_quit = true;
-                        return Action::Quit;
-                    }
-                    return Action::None;
-                }
                 match key.code {
                     KeyCode::Esc => self.modal = None,
                     // Every printable key is search input: the sheet filters
@@ -620,12 +619,34 @@ mod tests {
         assert_eq!(app.main_idx, before);
     }
 
+    /// The terminal hands ctrl+c to the app in raw mode, so every screen has
+    /// to answer it: from a modal it used to be swallowed or typed.
     #[test]
-    fn ctrl_c_still_quits_from_the_sheet() {
+    fn ctrl_c_quits_from_the_dashboard_and_from_every_modal() {
+        for opener in [None, Some('?'), Some('g'), Some('a'), Some('d')] {
+            let mut app = app();
+            if let Some(c) = opener {
+                press(&mut app, KeyCode::Char(c));
+                assert!(app.modal.is_some(), "{c} did not open a modal");
+            }
+            app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+            assert!(app.should_quit, "ctrl+c did not quit from {opener:?}");
+        }
+    }
+
+    /// Any other chord is inert. Without that, ctrl+j drove the dashboard and
+    /// ctrl+anything typed a letter into the search fields.
+    #[test]
+    fn another_ctrl_chord_does_nothing() {
         let mut app = app();
+        let before = app.main_idx;
+        app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL));
+        assert_eq!(app.main_idx, before);
+        assert!(!app.should_quit);
+
         press(&mut app, KeyCode::Char('?'));
-        app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
-        assert!(app.should_quit);
+        app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL));
+        assert_eq!(query(&app), "");
     }
 
     #[test]
