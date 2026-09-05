@@ -3,6 +3,7 @@ mod app;
 mod art;
 mod config;
 mod graphics;
+mod help;
 mod icons;
 mod model;
 mod ui;
@@ -38,7 +39,7 @@ async fn main() -> Result<()> {
     // are slow to answer (notably under tmux); images just pop in once it
     // finishes instead of blocking the whole startup behind a blank screen.
     let mut gfx: Option<Graphics> = None;
-    let _ = terminal.draw(|f| ui::render(f, &app, &mut gfx));
+    let _ = terminal.draw(|f| ui::render(f, &mut app, &mut gfx));
 
     if let GraphicsMode::Auto = app.graphics {
         gfx = Graphics::detect();

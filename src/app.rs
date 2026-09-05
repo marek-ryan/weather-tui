@@ -8,6 +8,9 @@ use crate::api::GeoResult;
 use crate::config::{self, Config, GraphicsMode, IconSet, Location, Units};
 use crate::model::WeatherData;
 
+/// Rows a page key moves the cheat sheet.
+const HELP_PAGE: u16 = 10;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
     Locations,
@@ -68,7 +71,7 @@ pub struct AddModal {
 }
 
 pub enum Modal {
-    Help,
+    Help { query: String, scroll: u16 },
     Goto { selected: usize },
     Add(AddModal),
     Delete { idx: usize },
@@ -262,7 +265,10 @@ impl App {
                 Action::Quit
             }
             KeyCode::Char('?') => {
-                self.modal = Some(Modal::Help);
+                self.modal = Some(Modal::Help {
+                    query: String::new(),
+                    scroll: 0,
+                });
                 Action::None
             }
             KeyCode::Tab | KeyCode::Char('l') | KeyCode::Right => {
@@ -402,8 +408,32 @@ impl App {
 
     fn handle_modal_key(&mut self, key: KeyEvent) -> Action {
         match self.modal.as_mut() {
-            Some(Modal::Help) => {
-                self.modal = None;
+            Some(Modal::Help { query, scroll }) => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    if key.code == KeyCode::Char('c') {
+                        self.should_quit = true;
+                        return Action::Quit;
+                    }
+                    return Action::None;
+                }
+                match key.code {
+                    KeyCode::Esc => self.modal = None,
+                    // Every printable key is search input: the sheet filters
+                    // as you type instead of hiding behind a search mode.
+                    KeyCode::Char(c) => {
+                        query.push(c);
+                        *scroll = 0;
+                    }
+                    KeyCode::Backspace => {
+                        query.pop();
+                        *scroll = 0;
+                    }
+                    KeyCode::Down => *scroll = scroll.saturating_add(1),
+                    KeyCode::Up => *scroll = scroll.saturating_sub(1),
+                    KeyCode::PageDown => *scroll = scroll.saturating_add(HELP_PAGE),
+                    KeyCode::PageUp => *scroll = scroll.saturating_sub(HELP_PAGE),
+                    _ => {}
+                }
                 Action::None
             }
             Some(Modal::Goto { selected }) => match key.code {

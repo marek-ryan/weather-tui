@@ -11,6 +11,7 @@ use crate::app::{App, Focus, LoadState, Modal};
 use crate::art;
 use crate::config::Units;
 use crate::graphics::Graphics;
+use crate::help::{self, Row};
 use crate::icons::{self, Metric};
 use crate::model::{DayPoint, HourPoint, WeatherData};
 
@@ -24,7 +25,11 @@ const SUNSET: Color = Color::Rgb(255, 142, 60);
 const POLLEN: Color = Color::Rgb(120, 200, 120);
 const VALUE: Color = Color::Rgb(208, 214, 222);
 
-pub fn render(f: &mut Frame, app: &App, gfx: &mut Option<Graphics>) {
+const HELP_WIDTH: u16 = 60;
+// Two border rows plus the filter line.
+const HELP_CHROME: u16 = 3;
+
+pub fn render(f: &mut Frame, app: &mut App, gfx: &mut Option<Graphics>) {
     let area = f.area();
     if area.width < 80 || area.height < 22 {
         let msg = format!(
@@ -38,6 +43,14 @@ pub fn render(f: &mut Frame, app: &App, gfx: &mut Option<Graphics>) {
             area,
         );
         return;
+    }
+
+    // Only the renderer knows how much of the sheet fits, so the scroll is
+    // pinned to the content here rather than in the key handler.
+    if let Some(Modal::Help { query, scroll }) = &mut app.modal {
+        let rows = help::sheet(query).len();
+        let visible = help_rect(area, rows).height.saturating_sub(HELP_CHROME);
+        *scroll = (*scroll).min(rows.saturating_sub(visible as usize) as u16);
     }
 
     let root = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(area);
@@ -885,46 +898,7 @@ fn compare_lines(app: &App, d: &WeatherData) -> Vec<Line<'static>> {
 
 fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
     match modal {
-        Modal::Help => {
-            let head = Style::default().fg(ACCENT).add_modifier(Modifier::BOLD);
-            let key = Style::default().fg(ACCENT);
-            let txt = Style::default().fg(Color::Gray);
-            let section = |t: &str| Line::from(Span::styled(t.to_string(), head));
-            let row = |k: &str, d: &str| {
-                Line::from(vec![
-                    Span::raw("  "),
-                    Span::styled(format!("{k:<12}"), key),
-                    Span::styled(d.to_string(), txt),
-                ])
-            };
-            let note = |t: &str| Line::from(Span::styled(t.to_string(), Style::default().fg(DIM)));
-            let lines = vec![
-                section("Panes"),
-                row("h / l  \u{2190}\u{2192}", "switch panes"),
-                row("j / k  \u{2191}\u{2193}", "move in pane \u{b7} scroll hours"),
-                row("tab / S-tab", "cycle panes"),
-                row("t / home", "today + current hour"),
-                Line::from(""),
-                section("Locations"),
-                row("s", "next location \u{b7} prev \u{2192} compare"),
-                row("x", "change compare location"),
-                row("g", "go to a location"),
-                row("a", "add a location (search)"),
-                row("d", "delete the current location"),
-                Line::from(""),
-                section("View"),
-                row("u", "units: metric / imperial"),
-                row("r", "refresh now"),
-                row("q", "quit  \u{b7}  ? toggle help"),
-                Line::from(""),
-                note("  Hourly is the day hour-by-hour; the"),
-                note("  block marks now. Days rows show rain by"),
-                note("  hour: dotted = dry, blue = chance + amount."),
-            ];
-            let rect = centered(area, 52, lines.len() as u16 + 2);
-            f.render_widget(Clear, rect);
-            f.render_widget(Paragraph::new(lines).block(modal_block("Help")), rect);
-        }
+        Modal::Help { query, scroll } => draw_help(f, query, *scroll, area),
         Modal::Goto { selected } => {
             let items: Vec<ListItem> = app
                 .locations
@@ -1001,6 +975,66 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
             f.render_widget(Paragraph::new(lines).block(modal_block("Delete location")), rect);
         }
     }
+}
+
+/// The cheat sheet: a filter line above the sections that survive it.
+fn draw_help(f: &mut Frame, query: &str, scroll: u16, area: Rect) {
+    let head = Style::default().fg(ACCENT).add_modifier(Modifier::BOLD);
+    let key = Style::default().fg(ACCENT);
+    let txt = Style::default().fg(Color::Gray);
+    let dim = Style::default().fg(DIM);
+
+    let rows = help::sheet(query);
+    let body: Vec<Line> = rows
+        .iter()
+        .map(|row| match row {
+            Row::Section(title) => Line::from(Span::styled(*title, head)),
+            Row::Entry { keys, desc } => Line::from(vec![
+                Span::raw("  "),
+                Span::styled(format!("{keys}  "), key),
+                Span::styled(*desc, txt),
+            ]),
+            Row::Note(text) => Line::from(Span::styled(format!("  {text}"), dim)),
+            Row::Blank => Line::from(""),
+        })
+        .collect();
+
+    let hint = if query.is_empty() {
+        "  type to filter \u{b7} esc to close"
+    } else {
+        "  esc to close"
+    };
+    let filter = vec![
+        Span::styled("filter: ", dim),
+        Span::styled(
+            format!("{query}\u{2588}"),
+            Style::default().fg(Color::White),
+        ),
+        Span::styled(hint, dim),
+    ];
+
+    let rect = help_rect(area, rows.len());
+    let visible = rect.height.saturating_sub(HELP_CHROME) as usize;
+    let mut block = modal_block("Help");
+    if rows.len() > visible {
+        block = block.title_bottom(Span::styled(
+            format!(" {}/{} \u{2193}\u{2191} scroll ", scroll as usize + visible, rows.len()),
+            dim,
+        ));
+    }
+    let inner = block.inner(rect);
+
+    f.render_widget(Clear, rect);
+    f.render_widget(block, rect);
+    let parts = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(inner);
+    f.render_widget(Paragraph::new(Line::from(filter)), parts[0]);
+    f.render_widget(Paragraph::new(body).scroll((scroll, 0)), parts[1]);
+}
+
+/// Sized to the filtered sheet, clamped to the screen.
+fn help_rect(area: Rect, rows: usize) -> Rect {
+    let height = (rows as u16).saturating_add(HELP_CHROME).min(area.height);
+    centered(area, HELP_WIDTH, height)
 }
 
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
