@@ -131,7 +131,9 @@ fn geocode(query: String, client: &Client, tx: &UnboundedSender<FetchMsg>) {
     let client = client.clone();
     let tx = tx.clone();
     tokio::spawn(async move {
-        let result = api::geocode(&client, &query).await.map_err(|e| e.to_string());
+        let result = api::geocode(&client, &query)
+            .await
+            .map_err(|e| e.to_string());
         let _ = tx.send(FetchMsg::Geo { query, result });
     });
 }

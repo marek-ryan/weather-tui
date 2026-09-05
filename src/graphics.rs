@@ -153,7 +153,8 @@ impl Graphics {
                         if s.fails < MAX_ENCODE_FAILS
                             && let Some(img) = self.images.get(s.key).cloned()
                         {
-                            s.proto.replace_protocol(self.picker.new_resize_protocol(img));
+                            s.proto
+                                .replace_protocol(self.picker.new_resize_protocol(img));
                         }
                     }
                 }

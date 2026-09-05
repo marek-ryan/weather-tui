@@ -174,10 +174,9 @@ pub fn config_path() -> Result<PathBuf> {
 pub fn load() -> Result<(Config, PathBuf)> {
     let path = config_path()?;
     if path.exists() {
-        let text = fs::read_to_string(&path)
-            .with_context(|| format!("reading {}", path.display()))?;
-        let cfg = toml::from_str(&text)
-            .with_context(|| format!("parsing {}", path.display()))?;
+        let text =
+            fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+        let cfg = toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
         Ok((cfg, path))
     } else {
         let cfg = Config::default();
@@ -188,8 +187,7 @@ pub fn load() -> Result<(Config, PathBuf)> {
 
 pub fn save(cfg: &Config, path: &Path) -> Result<()> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("creating {}", parent.display()))?;
+        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
     let text = toml::to_string_pretty(cfg).context("serializing config")?;
     fs::write(path, text).with_context(|| format!("writing {}", path.display()))?;

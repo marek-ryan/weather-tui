@@ -4,7 +4,9 @@ use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState, Padding, Paragraph, Wrap},
+    widgets::{
+        Block, BorderType, Borders, Clear, List, ListItem, ListState, Padding, Paragraph, Wrap,
+    },
 };
 
 use crate::app::{App, Focus, LoadState, Modal};
@@ -146,11 +148,19 @@ fn draw_locations(f: &mut Frame, app: &App, area: Rect) {
 fn draw_compare(f: &mut Frame, app: &App, area: Rect) {
     let state = app.compare_state();
     let name = state.map(|s| s.loc.name.as_str()).unwrap_or("\u{2014}");
-    let block = pane(&titled(app, Metric::Marker, &format!("Compare: {name}")), false);
+    let block = pane(
+        &titled(app, Metric::Marker, &format!("Compare: {name}")),
+        false,
+    );
     match state.map(|s| &s.data) {
         Some(LoadState::Ready(d)) => {
             let lines = compare_lines(app, d);
-            f.render_widget(Paragraph::new(lines).block(block).wrap(Wrap { trim: false }), area);
+            f.render_widget(
+                Paragraph::new(lines)
+                    .block(block)
+                    .wrap(Wrap { trim: false }),
+                area,
+            );
         }
         Some(LoadState::Failed(e)) => render_msg(f, area, block, &format!("error: {e}")),
         _ => render_msg(f, area, block, "loading\u{2026}"),
@@ -202,7 +212,10 @@ fn draw_hero(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
     match state.map(|s| &s.data) {
         Some(LoadState::Ready(d)) => render_hero(f, app, d, inner, gfx),
         Some(LoadState::Failed(e)) => f.render_widget(
-            Paragraph::new(Span::styled(format!("error: {e}"), Style::default().fg(Color::Red))),
+            Paragraph::new(Span::styled(
+                format!("error: {e}"),
+                Style::default().fg(Color::Red),
+            )),
             inner,
         ),
         _ => f.render_widget(
@@ -249,7 +262,10 @@ fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect, gfx: &mut
         Style::default().fg(base).add_modifier(Modifier::BOLD),
     );
     let side1 = if is_today {
-        Span::styled(format!("  feels {}\u{b0}", ti(d.current.feels)), Style::default().fg(Color::Gray))
+        Span::styled(
+            format!("  feels {}\u{b0}", ti(d.current.feels)),
+            Style::default().fg(Color::Gray),
+        )
     } else {
         Span::styled("  daytime high", Style::default().fg(Color::Gray))
     };
@@ -262,7 +278,10 @@ fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect, gfx: &mut
     );
 
     let mut lines = vec![
-        Line::from(vec![Span::styled(format!("{}\u{b0}", big[0].trim_end()), big_style), side0]),
+        Line::from(vec![
+            Span::styled(format!("{}\u{b0}", big[0].trim_end()), big_style),
+            side0,
+        ]),
         Line::from(vec![Span::styled(big[1].clone(), big_style), side1]),
         Line::from(vec![Span::styled(big[2].clone(), big_style), side2]),
         Line::from(""),
@@ -285,20 +304,34 @@ fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect, gfx: &mut
     let mut last = Vec::new();
     if let Some(cc) = d.current.cloud_cover {
         last.push(Span::styled(
-            format!("{}  cloud {}%", icons::weather_icon(3, true, app.icons), ti(cc)),
+            format!(
+                "{}  cloud {}%",
+                icons::weather_icon(3, true, app.icons),
+                ti(cc)
+            ),
             Style::default().fg(Color::Gray),
         ));
         last.push(Span::raw("   "));
     }
     last.push(Span::styled(
-        format!("{} rain {:.1}{}", icons::metric_icon(Metric::Precip, app.icons), d.current.precip, app.units.precip_label()),
+        format!(
+            "{} rain {:.1}{}",
+            icons::metric_icon(Metric::Precip, app.icons),
+            d.current.precip,
+            app.units.precip_label()
+        ),
         Style::default().fg(PRECIP),
     ));
     lines.push(Line::from(last));
 
     lines.push(metric_line(
         icons::metric_icon(Metric::Clock, app.icons),
-        format!("{} {} \u{b7} {} UTC", local_time(d.utc_offset), d.tz_abbr, utc_time()),
+        format!(
+            "{} {} \u{b7} {} UTC",
+            local_time(d.utc_offset),
+            d.tz_abbr,
+            utc_time()
+        ),
         Color::Gray,
     ));
 
@@ -316,16 +349,26 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
     f.render_widget(&block, area);
 
     let Some(d) = app.main_state().and_then(|s| s.data.data()) else {
-        f.render_widget(Paragraph::new(Span::styled("loading\u{2026}", Style::default().fg(DIM))), inner);
+        f.render_widget(
+            Paragraph::new(Span::styled("loading\u{2026}", Style::default().fg(DIM))),
+            inner,
+        );
         return;
     };
     let Some(day) = d.days.get(app.selected_day) else {
         return;
     };
 
-    let hours: Vec<&HourPoint> = d.hours.iter().filter(|h| h.time.date() == day.date).collect();
+    let hours: Vec<&HourPoint> = d
+        .hours
+        .iter()
+        .filter(|h| h.time.date() == day.date)
+        .collect();
     if hours.is_empty() {
-        f.render_widget(Paragraph::new(Span::styled("no hourly data", Style::default().fg(DIM))), inner);
+        f.render_widget(
+            Paragraph::new(Span::styled("no hourly data", Style::default().fg(DIM))),
+            inner,
+        );
         return;
     }
 
@@ -353,7 +396,11 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
     for h in visible {
         let is_now = h.time.date() == now.date() && h.time.hour() == now.hour();
         // The current hour reads as an inverted accent block; its column is bold.
-        let emph = if is_now { Modifier::BOLD } else { Modifier::empty() };
+        let emph = if is_now {
+            Modifier::BOLD
+        } else {
+            Modifier::empty()
+        };
         let time_style = if is_now {
             Style::default()
                 .fg(ACCENT)
@@ -361,7 +408,10 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
         } else {
             Style::default().fg(Color::Gray)
         };
-        times.push(Span::styled(center(&format!("{:02}", h.time.hour()), cell), time_style));
+        times.push(Span::styled(
+            center(&format!("{:02}", h.time.hour()), cell),
+            time_style,
+        ));
         symbols.push(Span::styled(
             center(icons::weather_icon(h.code, true, app.icons), cell),
             Style::default().fg(ACCENT).add_modifier(emph),
@@ -387,17 +437,32 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
         // times row, a 2-row image strip, then temp / precip-bar / prob rows
         f.render_widget(
             Paragraph::new(Line::from(times)),
-            Rect { x: inner.x, y: inner.y, width: inner.width, height: 1 },
+            Rect {
+                x: inner.x,
+                y: inner.y,
+                width: inner.width,
+                height: 1,
+            },
         );
         for (j, h) in visible.iter().enumerate() {
             let cx = inner.x + (j * cell) as u16;
             let iw = (cell as u16).saturating_sub(2).max(1);
-            let img = Rect { x: cx + 1, y: inner.y + 1, width: iw, height: 2 };
+            let img = Rect {
+                x: cx + 1,
+                y: inner.y + 1,
+                width: iw,
+                height: 2,
+            };
             g.render(f, img, h.code, true, &format!("hour:{j}"));
         }
         f.render_widget(
             Paragraph::new(vec![Line::from(temps), Line::from(bars), Line::from(probs)]),
-            Rect { x: inner.x, y: inner.y + 3, width: inner.width, height: 3 },
+            Rect {
+                x: inner.x,
+                y: inner.y + 3,
+                width: inner.width,
+                height: 3,
+            },
         );
     } else {
         let text = vec![
@@ -434,10 +499,7 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
 
     // Fixed-width prefix (44 cols); the precip line fills the rest of the row.
     let content_w = (area.width as usize).saturating_sub(2 + 2 + 2);
-    let bar_w = content_w
-        .saturating_sub(44)
-        .min(content_w * 7 / 10)
-        .max(4);
+    let bar_w = content_w.saturating_sub(44).min(content_w * 7 / 10).max(4);
     let unit = app.units.precip_label();
 
     let items: Vec<ListItem> = d
@@ -493,8 +555,11 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
                 ),
                 Span::raw(" "),
             ];
-            let day_hours: Vec<&HourPoint> =
-                d.hours.iter().filter(|h| h.time.date() == day.date).collect();
+            let day_hours: Vec<&HourPoint> = d
+                .hours
+                .iter()
+                .filter(|h| h.time.date() == day.date)
+                .collect();
             spans.extend(precip_bar(&day_hours, bar_w));
             ListItem::new(Line::from(spans))
         })
@@ -553,7 +618,12 @@ fn draw_days_images(
 
         g.render(
             f,
-            Rect { x: inner.x, y, width: icon_w, height: row_h },
+            Rect {
+                x: inner.x,
+                y,
+                width: icon_w,
+                height: row_h,
+            },
             day.code,
             true,
             &format!("day:{row}"),
@@ -604,8 +674,11 @@ fn draw_days_images(
                 Style::default().fg(Color::Gray),
             ),
         ]);
-        let day_hours: Vec<&HourPoint> =
-            d.hours.iter().filter(|h| h.time.date() == day.date).collect();
+        let day_hours: Vec<&HourPoint> = d
+            .hours
+            .iter()
+            .filter(|h| h.time.date() == day.date)
+            .collect();
         let mut bar = vec![Span::raw("  ")];
         bar.extend(precip_bar(&day_hours, bw));
         let line2 = Line::from(bar);
@@ -634,14 +707,20 @@ fn precip_bar(hours: &[&HourPoint], width: usize) -> Vec<Span<'static>> {
         .iter()
         .any(|h| h.precip_prob.unwrap_or(0) > 0 || h.precip > 0.0);
     if num == 0 || !wet {
-        return vec![Span::styled("\u{2504}".repeat(width), Style::default().fg(DIM))];
+        return vec![Span::styled(
+            "\u{2504}".repeat(width),
+            Style::default().fg(DIM),
+        )];
     }
     let mut spans = Vec::with_capacity(width);
     for c in 0..width {
         let h = hours[(c * num / width).min(num - 1)];
         let prob = h.precip_prob.unwrap_or(0);
         if prob <= 0 && h.precip <= 0.0 {
-            spans.push(Span::styled("\u{2504}".to_string(), Style::default().fg(DIM)));
+            spans.push(Span::styled(
+                "\u{2504}".to_string(),
+                Style::default().fg(DIM),
+            ));
         } else {
             spans.push(Span::styled(
                 "\u{2501}".to_string(),
@@ -681,7 +760,11 @@ fn draw_detail(f: &mut Frame, app: &App, area: Rect) {
         return;
     };
     let block = pane(
-        &titled(app, Metric::Calendar, &format!("Detail \u{b7} {}", full_day_label(day.date))),
+        &titled(
+            app,
+            Metric::Calendar,
+            &format!("Detail \u{b7} {}", full_day_label(day.date)),
+        ),
         false,
     );
     f.render_widget(
@@ -707,7 +790,12 @@ fn detail_lines(app: &App, d: &WeatherData, day: &DayPoint) -> Vec<Line<'static>
         metric_row(
             ic(Metric::Precip),
             "Precip",
-            format!("{:.1}{}  ({})", day.precip_sum, u.precip_label(), prob_str(day.precip_prob)),
+            format!(
+                "{:.1}{}  ({})",
+                day.precip_sum,
+                u.precip_label(),
+                prob_str(day.precip_prob)
+            ),
             PRECIP,
             day.precip_prob.map(|p| p as f64 / 100.0),
         ),
@@ -747,7 +835,12 @@ fn detail_lines(app: &App, d: &WeatherData, day: &DayPoint) -> Vec<Line<'static>
         ),
         metric_line(
             ic(Metric::Precip),
-            format!("{:<9}{:.1}{}", "Rain now", d.current.precip, u.precip_label()),
+            format!(
+                "{:<9}{:.1}{}",
+                "Rain now",
+                d.current.precip,
+                u.precip_label()
+            ),
             PRECIP,
         ),
     ];
@@ -787,18 +880,36 @@ fn sun_line(app: &App, day: &DayPoint) -> Line<'static> {
     let set_icon = icons::metric_icon(Metric::Sunset, app.icons);
     let mut spans = Vec::new();
     if !rise_icon.is_empty() {
-        spans.push(Span::styled(format!("{rise_icon}  "), Style::default().fg(SUNRISE)));
+        spans.push(Span::styled(
+            format!("{rise_icon}  "),
+            Style::default().fg(SUNRISE),
+        ));
     }
-    spans.push(Span::styled(format!("{:<9}", "Sun"), Style::default().fg(LABEL)));
-    spans.push(Span::styled(day.sunrise.format("%H:%M").to_string(), Style::default().fg(SUNRISE)));
+    spans.push(Span::styled(
+        format!("{:<9}", "Sun"),
+        Style::default().fg(LABEL),
+    ));
+    spans.push(Span::styled(
+        day.sunrise.format("%H:%M").to_string(),
+        Style::default().fg(SUNRISE),
+    ));
     if set_icon.is_empty() {
         spans.push(Span::raw("  \u{2013}  "));
     } else {
-        spans.push(Span::styled(format!("  {set_icon} "), Style::default().fg(SUNSET)));
+        spans.push(Span::styled(
+            format!("  {set_icon} "),
+            Style::default().fg(SUNSET),
+        ));
     }
-    spans.push(Span::styled(day.sunset.format("%H:%M").to_string(), Style::default().fg(SUNSET)));
+    spans.push(Span::styled(
+        day.sunset.format("%H:%M").to_string(),
+        Style::default().fg(SUNSET),
+    ));
     if let Some(secs) = day.daylight {
-        spans.push(Span::styled(format!("  \u{b7} {}", dur_hm(secs)), Style::default().fg(DIM)));
+        spans.push(Span::styled(
+            format!("  \u{b7} {}", dur_hm(secs)),
+            Style::default().fg(DIM),
+        ));
     }
     Line::from(spans)
 }
@@ -814,7 +925,10 @@ fn pollen_line(app: &App, air: &crate::model::AirNow) -> Option<Line<'static>> {
     ];
     let parts: Vec<String> = species
         .iter()
-        .filter_map(|(name, v)| v.filter(|x| *x > 0.0).map(|x| format!("{name} {}", icons::pollen_label(x))))
+        .filter_map(|(name, v)| {
+            v.filter(|x| *x > 0.0)
+                .map(|x| format!("{name} {}", icons::pollen_label(x)))
+        })
         .collect();
     if parts.is_empty() {
         return None;
@@ -834,7 +948,11 @@ fn compare_lines(app: &App, d: &WeatherData) -> Vec<Line<'static>> {
     } else {
         day.map(|x| x.code).unwrap_or(d.current.code)
     };
-    let icon = icons::weather_icon(code, if is_today { d.current.is_day } else { true }, app.icons);
+    let icon = icons::weather_icon(
+        code,
+        if is_today { d.current.is_day } else { true },
+        app.icons,
+    );
     let ic = |m: Metric| icons::metric_icon(m, app.icons);
     let imperial = app.units == Units::Imperial;
 
@@ -851,19 +969,36 @@ fn compare_lines(app: &App, d: &WeatherData) -> Vec<Line<'static>> {
         lines.push(Line::from(vec![
             Span::styled(format!("{}  ", ic(Metric::Temp)), Style::default().fg(tc)),
             Span::styled(
-                format!("now {}\u{b0}  feels {}\u{b0}", ti(d.current.temp), ti(d.current.feels)),
+                format!(
+                    "now {}\u{b0}  feels {}\u{b0}",
+                    ti(d.current.temp),
+                    ti(d.current.feels)
+                ),
                 Style::default().fg(tc).add_modifier(Modifier::BOLD),
             ),
         ]));
     }
     if let Some(x) = day {
         lines.push(Line::from(vec![
-            Span::styled(format!("{}  ", ic(Metric::Temp)), Style::default().fg(Color::Gray)),
-            Span::styled(format!("hi {}\u{b0}", ti(x.tmax)), Style::default().fg(art::temp_color(x.tmax, imperial))),
+            Span::styled(
+                format!("{}  ", ic(Metric::Temp)),
+                Style::default().fg(Color::Gray),
+            ),
+            Span::styled(
+                format!("hi {}\u{b0}", ti(x.tmax)),
+                Style::default().fg(art::temp_color(x.tmax, imperial)),
+            ),
             Span::raw(" / "),
-            Span::styled(format!("lo {}\u{b0}", ti(x.tmin)), Style::default().fg(art::temp_color(x.tmin, imperial))),
+            Span::styled(
+                format!("lo {}\u{b0}", ti(x.tmin)),
+                Style::default().fg(art::temp_color(x.tmin, imperial)),
+            ),
         ]));
-        lines.push(metric_line(ic(Metric::Precip), format!("rain {}", prob_str(x.precip_prob)), PRECIP));
+        lines.push(metric_line(
+            ic(Metric::Precip),
+            format!("rain {}", prob_str(x.precip_prob)),
+            PRECIP,
+        ));
         lines.push(metric_line(
             ic(Metric::Uv),
             format!("UV {:.0} {}", x.uv_max, icons::uv_label(x.uv_max)),
@@ -882,7 +1017,10 @@ fn compare_lines(app: &App, d: &WeatherData) -> Vec<Line<'static>> {
         Color::Gray,
     ));
 
-    let main_offset = app.main_state().and_then(|s| s.data.data()).map(|m| m.utc_offset);
+    let main_offset = app
+        .main_state()
+        .and_then(|s| s.data.data())
+        .map(|m| m.utc_offset);
     let diff = main_offset.map(|mo| tz_diff_label(d.utc_offset - mo));
     let time_text = match diff {
         Some(diff) => format!("{} {} \u{b7} {diff}", local_time(d.utc_offset), d.tz_abbr),
@@ -928,9 +1066,15 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
             let mut lines = vec![
                 Line::from(vec![
                     Span::styled("search: ", Style::default().fg(DIM)),
-                    Span::styled(format!("{}\u{2588}", m.input), Style::default().fg(Color::White)),
+                    Span::styled(
+                        format!("{}\u{2588}", m.input),
+                        Style::default().fg(Color::White),
+                    ),
                 ]),
-                Line::from(Span::styled(m.status.clone(), Style::default().fg(Color::Gray))),
+                Line::from(Span::styled(
+                    m.status.clone(),
+                    Style::default().fg(Color::Gray),
+                )),
                 Line::from(""),
             ];
             for (i, r) in m.results.iter().enumerate() {
@@ -940,7 +1084,10 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
                 } else {
                     Style::default()
                 };
-                lines.push(Line::from(Span::styled(format!("{marker}{}", r.label()), style)));
+                lines.push(Line::from(Span::styled(
+                    format!("{marker}{}", r.label()),
+                    style,
+                )));
             }
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
@@ -949,7 +1096,10 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
             )));
             let rect = centered(area, 52, lines.len() as u16 + 2);
             f.render_widget(Clear, rect);
-            f.render_widget(Paragraph::new(lines).block(modal_block("Add location")), rect);
+            f.render_widget(
+                Paragraph::new(lines).block(modal_block("Add location")),
+                rect,
+            );
         }
         Modal::Delete { idx } => {
             let Some(ls) = app.locations.get(*idx) else {
@@ -960,7 +1110,9 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
                     Span::styled("remove ", Style::default().fg(Color::Gray)),
                     Span::styled(
                         ls.loc.name.clone(),
-                        Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+                        Style::default()
+                            .fg(Color::White)
+                            .add_modifier(Modifier::BOLD),
                     ),
                     Span::styled("?", Style::default().fg(Color::Gray)),
                 ]),
@@ -972,7 +1124,10 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
             ];
             let rect = centered(area, 44, lines.len() as u16 + 2);
             f.render_widget(Clear, rect);
-            f.render_widget(Paragraph::new(lines).block(modal_block("Delete location")), rect);
+            f.render_widget(
+                Paragraph::new(lines).block(modal_block("Delete location")),
+                rect,
+            );
         }
     }
 }
@@ -1018,7 +1173,11 @@ fn draw_help(f: &mut Frame, query: &str, scroll: u16, area: Rect) {
     let mut block = modal_block("Help");
     if rows.len() > visible {
         block = block.title_bottom(Span::styled(
-            format!(" {}/{} \u{2193}\u{2191} scroll ", scroll as usize + visible, rows.len()),
+            format!(
+                " {}/{} \u{2193}\u{2191} scroll ",
+                scroll as usize + visible,
+                rows.len()
+            ),
             dim,
         ));
     }
@@ -1071,7 +1230,9 @@ fn pane(title: &str, focused: bool) -> Block<'static> {
         .padding(Padding::horizontal(1))
         .title(Span::styled(
             format!(" {title} "),
-            Style::default().fg(title_color).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(title_color)
+                .add_modifier(Modifier::BOLD),
         ))
 }
 
@@ -1105,12 +1266,24 @@ fn render_msg(f: &mut Frame, area: Rect, block: Block, msg: &str) {
     );
 }
 
-fn metric_row(icon: &str, label: &str, value: String, color: Color, gauge: Option<f64>) -> Line<'static> {
+fn metric_row(
+    icon: &str,
+    label: &str,
+    value: String,
+    color: Color,
+    gauge: Option<f64>,
+) -> Line<'static> {
     let mut spans = Vec::new();
     if !icon.is_empty() {
-        spans.push(Span::styled(format!("{icon}  "), Style::default().fg(color)));
+        spans.push(Span::styled(
+            format!("{icon}  "),
+            Style::default().fg(color),
+        ));
     }
-    spans.push(Span::styled(format!("{label:<9}"), Style::default().fg(LABEL)));
+    spans.push(Span::styled(
+        format!("{label:<9}"),
+        Style::default().fg(LABEL),
+    ));
     spans.push(Span::styled(value, Style::default().fg(color)));
     if let Some(fr) = gauge {
         spans.push(Span::raw("  "));
@@ -1122,7 +1295,10 @@ fn metric_row(icon: &str, label: &str, value: String, color: Color, gauge: Optio
 fn metric_line(icon: &str, text: String, color: Color) -> Line<'static> {
     let mut spans = Vec::with_capacity(2);
     if !icon.is_empty() {
-        spans.push(Span::styled(format!("{icon}  "), Style::default().fg(color)));
+        spans.push(Span::styled(
+            format!("{icon}  "),
+            Style::default().fg(color),
+        ));
     }
     spans.push(Span::styled(text, Style::default().fg(color)));
     Line::from(spans)

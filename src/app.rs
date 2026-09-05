@@ -121,7 +121,8 @@ impl App {
                 .and_then(|k| cfg.locations.iter().position(|l| &l.key == k))
         };
         let main_idx = index_of(&cfg.default).unwrap_or(0);
-        let compare_idx = index_of(&cfg.compare).unwrap_or(if cfg.locations.len() > 1 { 1 } else { 0 });
+        let compare_idx =
+            index_of(&cfg.compare).unwrap_or(if cfg.locations.len() > 1 { 1 } else { 0 });
 
         let locations = cfg
             .locations
@@ -187,7 +188,10 @@ impl App {
             graphics: self.graphics,
             refresh_minutes: self.refresh_minutes,
             default: self.locations.get(self.main_idx).map(|l| l.loc.key.clone()),
-            compare: self.locations.get(self.compare_idx).map(|l| l.loc.key.clone()),
+            compare: self
+                .locations
+                .get(self.compare_idx)
+                .map(|l| l.loc.key.clone()),
             locations: self.locations.iter().map(|l| l.loc.clone()).collect(),
         }
     }
@@ -374,7 +378,8 @@ impl App {
             Focus::Locations => {
                 if !self.locations.is_empty() {
                     let old = self.main_idx;
-                    self.main_idx = (self.main_idx + self.locations.len() - 1) % self.locations.len();
+                    self.main_idx =
+                        (self.main_idx + self.locations.len() - 1) % self.locations.len();
                     if self.compare_idx == self.main_idx {
                         self.compare_idx = old;
                     }

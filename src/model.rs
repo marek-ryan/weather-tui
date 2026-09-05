@@ -188,7 +188,11 @@ fn parse_date(s: &str) -> NaiveDate {
 }
 
 impl WeatherData {
-    pub fn build(f: ForecastResponse, air: Option<AirResponse>, fetched_at: DateTime<Local>) -> Self {
+    pub fn build(
+        f: ForecastResponse,
+        air: Option<AirResponse>,
+        fetched_at: DateTime<Local>,
+    ) -> Self {
         let current = CurrentNow {
             temp: f.current.temperature_2m,
             feels: f.current.apparent_temperature,
@@ -217,7 +221,13 @@ impl WeatherData {
                 temp,
                 code: f.hourly.weather_code.get(i).copied().flatten().unwrap_or(0),
                 precip_prob: f.hourly.precipitation_probability.get(i).copied().flatten(),
-                precip: f.hourly.precipitation.get(i).copied().flatten().unwrap_or(0.0),
+                precip: f
+                    .hourly
+                    .precipitation
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(0.0),
             });
         }
 
@@ -232,15 +242,60 @@ impl WeatherData {
                 date: parse_date(&f.daily.time[i]),
                 code: f.daily.weather_code.get(i).copied().flatten().unwrap_or(0),
                 tmax,
-                tmin: f.daily.temperature_2m_min.get(i).copied().flatten().unwrap_or(tmax),
-                precip_prob: f.daily.precipitation_probability_max.get(i).copied().flatten(),
-                precip_sum: f.daily.precipitation_sum.get(i).copied().flatten().unwrap_or(0.0),
-                uv_max: f.daily.uv_index_max.get(i).copied().flatten().unwrap_or(0.0),
-                wind: f.daily.wind_speed_10m_max.get(i).copied().flatten().unwrap_or(0.0),
-                wind_dir: f.daily.wind_direction_10m_dominant.get(i).copied().flatten().unwrap_or(0.0),
+                tmin: f
+                    .daily
+                    .temperature_2m_min
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(tmax),
+                precip_prob: f
+                    .daily
+                    .precipitation_probability_max
+                    .get(i)
+                    .copied()
+                    .flatten(),
+                precip_sum: f
+                    .daily
+                    .precipitation_sum
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(0.0),
+                uv_max: f
+                    .daily
+                    .uv_index_max
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(0.0),
+                wind: f
+                    .daily
+                    .wind_speed_10m_max
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(0.0),
+                wind_dir: f
+                    .daily
+                    .wind_direction_10m_dominant
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(0.0),
                 daylight: f.daily.daylight_duration.get(i).copied().flatten(),
-                sunrise: f.daily.sunrise.get(i).map(|s| parse_dt(s)).unwrap_or_else(epoch),
-                sunset: f.daily.sunset.get(i).map(|s| parse_dt(s)).unwrap_or_else(epoch),
+                sunrise: f
+                    .daily
+                    .sunrise
+                    .get(i)
+                    .map(|s| parse_dt(s))
+                    .unwrap_or_else(epoch),
+                sunset: f
+                    .daily
+                    .sunset
+                    .get(i)
+                    .map(|s| parse_dt(s))
+                    .unwrap_or_else(epoch),
             });
         }
 
@@ -276,7 +331,8 @@ fn build_air(a: AirResponse, current_time: &str) -> AirNow {
         };
         let idx = h.time.iter().position(|t| *t == target).unwrap_or(0);
         let pick = |v: &Option<Vec<Option<f64>>>| -> Option<f64> {
-            v.as_ref().and_then(|series| series.get(idx).copied().flatten())
+            v.as_ref()
+                .and_then(|series| series.get(idx).copied().flatten())
         };
         out.grass = pick(&h.grass_pollen);
         out.birch = pick(&h.birch_pollen);

@@ -13,7 +13,8 @@ const GEOCODE_URL: &str = "https://geocoding-api.open-meteo.com/v1/search";
 const CURRENT_FIELDS: &str = "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,cloud_cover,surface_pressure,dew_point_2m";
 const HOURLY_FIELDS: &str = "temperature_2m,weather_code,precipitation_probability,precipitation";
 const DAILY_FIELDS: &str = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,uv_index_max,daylight_duration,sunrise,sunset,wind_speed_10m_max,wind_direction_10m_dominant";
-const POLLEN_FIELDS: &str = "alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen";
+const POLLEN_FIELDS: &str =
+    "alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen";
 
 pub fn client() -> Client {
     Client::builder()
@@ -25,10 +26,7 @@ pub fn client() -> Client {
 /// Fetch forecast and air quality concurrently. Air quality is optional —
 /// a failure there does not fail the whole request.
 pub async fn fetch_weather(client: &Client, loc: &Location, units: Units) -> Result<WeatherData> {
-    let (forecast, air) = tokio::join!(
-        fetch_forecast(client, loc, units),
-        fetch_air(client, loc),
-    );
+    let (forecast, air) = tokio::join!(fetch_forecast(client, loc, units), fetch_air(client, loc),);
     let forecast = forecast?;
     Ok(WeatherData::build(forecast, air.ok(), Local::now()))
 }
