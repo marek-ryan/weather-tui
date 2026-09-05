@@ -51,18 +51,18 @@ Requires a recent Rust toolchain.
 
 ```
 tab / shift-tab   cycle panes (Locations / Hourly / Days)
-j / k             move within the focused pane
-h / l   ←/→       scroll the hourly row
+h / l   ←/→       previous / next pane
+j / k   ↓/↑       move within the focused pane
 t / home          jump to today + current hour
-s                 swap main and compare locations
+s                 next main location, the old one becomes compare
 x                 cycle the compare location
 g                 go to a location (picker)
 a                 add a location (search by name)
 d                 delete the current location (confirm)
 u                 toggle metric / imperial
 r                 refresh now
-?                 help
-q / esc           quit
+?                 cheat sheet — type to filter it, esc closes
+q / ctrl+c        quit
 ```
 
 ## Configuration
