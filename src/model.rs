@@ -356,6 +356,12 @@ fn build_air(a: AirResponse, current_time: &str) -> AirNow {
     out
 }
 
+/// A forecast built from a recorded London reply, for tests across the crate.
+#[cfg(test)]
+pub fn sample() -> WeatherData {
+    WeatherData::build(tests::london(), None, Local::now())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

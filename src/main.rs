@@ -8,7 +8,7 @@ mod icons;
 mod model;
 mod ui;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::Result;
 use ratatui::DefaultTerminal;
@@ -81,8 +81,7 @@ fn run(
         if app.refresh_minutes > 0
             && app.last_refresh.elapsed() >= Duration::from_secs(app.refresh_minutes * 60)
         {
-            app.mark_loading_all();
-            app.last_refresh = Instant::now();
+            app.begin_refresh();
             fetch_all(app, client, tx);
         }
 
@@ -98,7 +97,7 @@ fn dispatch(action: Action, app: &App, client: &Client, tx: &UnboundedSender<Fet
         Action::Refresh => fetch_all(app, client, tx),
         Action::Fetch(idx) => {
             if let Some(ls) = app.locations.get(idx) {
-                fetch_one(ls.loc.clone(), app.units, client, tx);
+                fetch_one(ls.loc.clone(), app.units, app.fetch_round, client, tx);
             }
         }
         Action::Geocode(query) => geocode(query, client, tx),
@@ -108,11 +107,17 @@ fn dispatch(action: Action, app: &App, client: &Client, tx: &UnboundedSender<Fet
 
 fn fetch_all(app: &App, client: &Client, tx: &UnboundedSender<FetchMsg>) {
     for ls in &app.locations {
-        fetch_one(ls.loc.clone(), app.units, client, tx);
+        fetch_one(ls.loc.clone(), app.units, app.fetch_round, client, tx);
     }
 }
 
-fn fetch_one(loc: Location, units: Units, client: &Client, tx: &UnboundedSender<FetchMsg>) {
+fn fetch_one(
+    loc: Location,
+    units: Units,
+    round: u64,
+    client: &Client,
+    tx: &UnboundedSender<FetchMsg>,
+) {
     let client = client.clone();
     let tx = tx.clone();
     tokio::spawn(async move {
@@ -122,6 +127,7 @@ fn fetch_one(loc: Location, units: Units, client: &Client, tx: &UnboundedSender<
             .map_err(|e| e.to_string());
         let _ = tx.send(FetchMsg::Weather {
             key: loc.key,
+            round,
             result,
         });
     });

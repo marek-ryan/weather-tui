@@ -160,11 +160,17 @@ fn draw_compare(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_status(f: &mut Frame, app: &App, area: Rect) {
-    let l1 = match app.main_state().map(|s| &s.data) {
-        Some(LoadState::Ready(d)) => format!("updated {}", d.fetched_at.format("%H:%M")),
-        Some(LoadState::Loading) => "loading\u{2026}".into(),
-        Some(LoadState::Failed(_)) => "fetch failed".into(),
+    let l1 = match app.main_state() {
         None => "no location".into(),
+        Some(s) => match &s.data {
+            LoadState::Loading => "loading\u{2026}".into(),
+            _ if s.refreshing => "refreshing\u{2026}".into(),
+            LoadState::Ready(d) if s.stale => {
+                format!("update failed \u{b7} {}", d.fetched_at.format("%H:%M"))
+            }
+            LoadState::Ready(d) => format!("updated {}", d.fetched_at.format("%H:%M")),
+            LoadState::Failed(_) => "fetch failed".into(),
+        },
     };
     let l2 = format!(
         "{} \u{b7} {} \u{b7} {}m",
@@ -1648,6 +1654,26 @@ mod tests {
             .take_while(|r| r.get(x) != Some(&'\u{2570}'))
             .map(|r| r[x + 2..x + width - 2].iter().collect())
             .collect()
+    }
+
+    #[test]
+    fn a_stale_forecast_says_so_in_the_status_pane() {
+        let mut app = fresh();
+        let key = app.locations[app.main_idx].loc.key.clone();
+        let reply = |app: &mut App, result: Result<_, &str>| {
+            let result = result.map(Box::new).map_err(String::from);
+            let (key, round) = (key.clone(), app.fetch_round);
+            app.apply_msg(crate::app::FetchMsg::Weather { key, round, result });
+        };
+        reply(&mut app, Ok(crate::model::sample()));
+        assert!(screen(&mut app).contains("updated "));
+
+        press(&mut app, KeyCode::Char('r'));
+        assert!(screen(&mut app).contains("refreshing"));
+        reply(&mut app, Err("offline"));
+        let shown = screen(&mut app);
+        assert!(shown.contains("update failed"), "{shown}");
+        assert!(!shown.contains("error: offline"), "{shown}");
     }
 
     #[test]

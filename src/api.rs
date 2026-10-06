@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use anyhow::{Context, Result};
 use chrono::Local;
 use reqwest::Client;
@@ -17,8 +19,11 @@ const POLLEN_FIELDS: &str =
     "alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen";
 
 pub fn client() -> Client {
+    // Without a timeout a request that never answers leaves its location on
+    // "loading" until restart.
     Client::builder()
         .user_agent("weather-tui/0.1")
+        .timeout(Duration::from_secs(10))
         .build()
         .expect("failed to build HTTP client")
 }

@@ -56,6 +56,21 @@ impl LoadState {
 pub struct LocationState {
     pub loc: Location,
     pub data: LoadState,
+    /// A fetch is in flight; `data` stays on screen until it lands.
+    pub refreshing: bool,
+    /// The latest refresh failed, so `data` is from the one before.
+    pub stale: bool,
+}
+
+impl LocationState {
+    fn new(loc: Location) -> Self {
+        LocationState {
+            loc,
+            data: LoadState::Loading,
+            refreshing: false,
+            stale: false,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -86,6 +101,7 @@ pub enum Action {
 pub enum FetchMsg {
     Weather {
         key: String,
+        round: u64,
         result: Result<Box<WeatherData>, String>,
     },
     Geo {
@@ -108,6 +124,8 @@ pub struct App {
     pub hour_offset: usize,
     pub modal: Option<Modal>,
     pub last_refresh: Instant,
+    /// Bumped on every refresh; replies tagged with an older round are dropped.
+    pub fetch_round: u64,
     pub should_quit: bool,
 }
 
@@ -121,14 +139,7 @@ impl App {
         let compare_idx =
             index_of(&cfg.compare).unwrap_or(if cfg.locations.len() > 1 { 1 } else { 0 });
 
-        let locations = cfg
-            .locations
-            .into_iter()
-            .map(|loc| LocationState {
-                loc,
-                data: LoadState::Loading,
-            })
-            .collect();
+        let locations = cfg.locations.into_iter().map(LocationState::new).collect();
 
         let mut app = App {
             config_path,
@@ -144,6 +155,7 @@ impl App {
             hour_offset: 0,
             modal: None,
             last_refresh: Instant::now(),
+            fetch_round: 0,
             should_quit: false,
         };
         if app.compare_idx == app.main_idx && app.locations.len() > 1 {
@@ -172,9 +184,14 @@ impl App {
 
     // --- state mutation ---------------------------------------------------
 
-    pub fn mark_loading_all(&mut self) {
+    /// Start a new round of fetches. Whatever is on screen stays there until
+    /// the new reply lands, and a slow reply from an earlier round can no
+    /// longer overwrite a newer one.
+    pub fn begin_refresh(&mut self) {
+        self.fetch_round += 1;
+        self.last_refresh = Instant::now();
         for ls in &mut self.locations {
-            ls.data = LoadState::Loading;
+            ls.refreshing = true;
         }
     }
 
@@ -215,12 +232,21 @@ impl App {
 
     pub fn apply_msg(&mut self, msg: FetchMsg) {
         match msg {
-            FetchMsg::Weather { key, result } => {
+            FetchMsg::Weather { key, round, result } => {
+                if round != self.fetch_round {
+                    return;
+                }
                 if let Some(ls) = self.locations.iter_mut().find(|l| l.loc.key == key) {
-                    ls.data = match result {
-                        Ok(d) => LoadState::Ready(d),
-                        Err(e) => LoadState::Failed(e),
-                    };
+                    ls.refreshing = false;
+                    match result {
+                        Ok(d) => {
+                            ls.data = LoadState::Ready(d);
+                            ls.stale = false;
+                        }
+                        // Keep the last good forecast rather than trade it for an error.
+                        Err(_) if matches!(ls.data, LoadState::Ready(_)) => ls.stale = true,
+                        Err(e) => ls.data = LoadState::Failed(e),
+                    }
                 }
                 let max = self.main_days_len().saturating_sub(1);
                 if self.selected_day > max {
@@ -325,14 +351,16 @@ impl App {
                 Action::None
             }
             KeyCode::Char('r') => {
-                self.mark_loading_all();
-                self.last_refresh = Instant::now();
+                self.begin_refresh();
                 Action::Refresh
             }
             KeyCode::Char('u') => {
                 self.units = self.units.toggle();
-                self.mark_loading_all();
-                self.last_refresh = Instant::now();
+                // Numbers in the old units can't stay up under the new labels.
+                for ls in &mut self.locations {
+                    ls.data = LoadState::Loading;
+                }
+                self.begin_refresh();
                 self.persist();
                 Action::Refresh
             }
@@ -543,10 +571,7 @@ impl App {
             lon: r.longitude,
             country: r.country,
         };
-        self.locations.push(LocationState {
-            loc,
-            data: LoadState::Loading,
-        });
+        self.locations.push(LocationState::new(loc));
         let idx = self.locations.len() - 1;
         self.main_idx = idx;
         self.modal = None;
@@ -560,6 +585,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::config::Config;
+    use crate::model;
 
     fn app() -> App {
         App::new(
@@ -640,6 +666,46 @@ mod tests {
         press(&mut app, KeyCode::Char('?'));
         app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL));
         assert_eq!(query(&app), "");
+    }
+
+    fn reply(app: &mut App, round: u64, result: Result<WeatherData, &str>) {
+        let key = app.locations[0].loc.key.clone();
+        let result = result.map(Box::new).map_err(String::from);
+        app.apply_msg(FetchMsg::Weather { key, round, result });
+    }
+
+    fn ready(app: &App) -> bool {
+        matches!(app.locations[0].data, LoadState::Ready(_))
+    }
+
+    /// A refresh used to blank every pane to "loading", and a failed one
+    /// traded a good forecast for an error.
+    #[test]
+    fn a_refresh_keeps_the_forecast_and_a_failed_one_marks_it_stale() {
+        let mut app = app();
+        reply(&mut app, 0, Ok(model::sample()));
+
+        press(&mut app, KeyCode::Char('r'));
+        assert!(ready(&app) && app.locations[0].refreshing);
+        reply(&mut app, 1, Err("offline"));
+        assert!(ready(&app) && app.locations[0].stale);
+        assert!(!app.locations[0].refreshing);
+
+        press(&mut app, KeyCode::Char('r'));
+        reply(&mut app, 2, Ok(model::sample()));
+        assert!(!app.locations[0].stale);
+    }
+
+    /// A reply still on its way when the units switch would put metric
+    /// numbers under imperial labels. It is dropped instead.
+    #[test]
+    fn a_reply_from_before_a_units_switch_is_dropped() {
+        let mut app = app();
+        press(&mut app, KeyCode::Char('u'));
+        reply(&mut app, 0, Ok(model::sample()));
+        assert!(matches!(app.locations[0].data, LoadState::Loading));
+        reply(&mut app, 1, Ok(model::sample()));
+        assert!(ready(&app));
     }
 
     #[test]

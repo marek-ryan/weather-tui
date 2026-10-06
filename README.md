@@ -28,6 +28,7 @@ Moving through the Days pane moves the rest of the screen with it. Here New York
 
 - Runs on tokio. Each location is fetched in its own task, forecast and air quality go out together with `tokio::join!`, and results come back to the UI loop over a channel. The UI never waits on the network.
 - Air quality is optional. If that request fails the forecast still renders.
+- A refresh leaves the last forecast on screen until the new one lands. If it fails, the old forecast stays up and the Status pane shows when it is from. Each refresh is numbered and replies from an older one are dropped, so a slow reply can't bring metric numbers back after a switch to imperial. Requests time out after 10 seconds.
 - Three Open-Meteo endpoints: forecast (12 current, 4 hourly and 11 daily fields), air quality (European AQI, PM2.5, PM10, six pollen species) and geocoding for the add-location search.
 - The forecast asks for 16 days. The 16th comes back incomplete, with a null daily max and the hourly series running out partway, so the model drops it and the Days pane shows 15: today plus 14.
 - Timezone comes from the API (`timezone=auto`). Each location shows its own clock, and the compare pane works out the offset to the main one.
