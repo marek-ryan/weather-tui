@@ -361,6 +361,50 @@ mod tests {
     use super::*;
     use chrono::{TimeZone, Timelike};
 
+    pub fn london() -> ForecastResponse {
+        serde_json::from_str(include_str!("../tests/fixtures/forecast_london.json")).unwrap()
+    }
+
+    /// Open-Meteo pads the 16th day past its horizon with nulls. Both the
+    /// empty day and the empty hours have to go, or the Days pane grows a
+    /// row of zeros.
+    #[test]
+    fn the_empty_last_day_and_hours_are_dropped() {
+        let raw = london();
+        assert_eq!(raw.daily.time.len(), 16);
+        assert_eq!(raw.hourly.time.len(), 384);
+
+        let d = WeatherData::build(raw, None, Local::now());
+        assert_eq!(d.days.len(), 15);
+        assert_eq!(d.hours.len(), 364);
+        assert_eq!(d.days[0].date.to_string(), "2026-10-06");
+        assert_eq!(d.days[14].date.to_string(), "2026-10-20");
+        assert_eq!(d.utc_offset, 3600);
+    }
+
+    /// Pollen comes as an hourly series; the reading shown is the one for
+    /// the hour the current conditions fall in.
+    #[test]
+    fn pollen_is_read_at_the_current_hour() {
+        let series = |scale: f64| Some((0..24).map(|h| Some(h as f64 * scale)).collect());
+        let air = AirResponse {
+            current: None,
+            hourly: Some(AirHourly {
+                time: (0..24).map(|h| format!("2026-10-06T{h:02}:00")).collect(),
+                grass_pollen: series(1.0),
+                birch_pollen: series(10.0),
+                alder_pollen: None,
+                mugwort_pollen: None,
+                olive_pollen: None,
+                ragweed_pollen: None,
+            }),
+        };
+        let now = build_air(air, "2026-10-06T16:45");
+        assert_eq!(now.grass, Some(16.0));
+        assert_eq!(now.birch, Some(160.0));
+        assert_eq!(now.alder, None);
+    }
+
     #[test]
     fn clock_follows_the_location_offset() {
         let utc = Utc.with_ymd_and_hms(2026, 10, 6, 7, 45, 0).unwrap();
