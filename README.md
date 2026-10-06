@@ -1,107 +1,101 @@
-# weather-app
+# weather-tui
 
-A keyboard-driven terminal weather dashboard. One window, lazygit-style panes:
-a focused main location with full detail, a second location alongside it for
-quick comparison, and a 15-day forecast you scrub through with the keyboard.
+Keyboard-driven weather dashboard for the terminal, written in Rust. One screen, lazygit-style panes, live data from Open-Meteo with no API key.
 
-Data comes from [Open-Meteo](https://open-meteo.com) — no API key, no account.
+![Dashboard with Manchester as the main location and New York in the compare pane](images/dashboard.png)
 
-## Layout
+## What it does
 
-```
-╭ Locations ──────╮╭ London — Today · Tue 23 Jun ─────────────────────────────╮
-│❚ London    29°M ││              ▀▀█ █▀█°  Overcast                           │
-│ New York   27°C ││     .--.     █▀▀ ▀▀█   feels 26°                          │
-│                 ││   .-(    ).  █▄▄ ▄▄█   hi 31°  lo 21°                     │
-╭ Compare: New Y ─╮│  (___.__)__)  wind ↓ 21 N   cloud 100%   rain 0.0mm      │
-│ Mainly clear    │╰──────────────────────────────────────────────────────────╯
-│ now 27° feels29°│╭ Hourly ──────────────────────────────────────────────────╮
-│ hi 29° / lo 15° ││ 16:00  17:00  18:00  19:00  20:00  21:00                  │
-│ rain 88%        ││   ☀      ☀      ⛅     ⛅     🌙     🌙       (icons)      │
-│ UV 6 High       ││  30°    29°    29°    28°    27°    24°    heat-colored   │
-│ wind → 18 W     ││  ▂      ▁      ▃      ▁      ▁      ▁      precip bars     │
-╭ Status ─────────╮╰──────────────────────────────────────────────────────────╯
-│ updated 16:55   │╭ Days ───────────────╮╭ Detail · Today ───────────────────╮
-│ metric·nerd·30m ││❚Today 31/21 3% ┄━━━┄││ UV       7 High   ████░░          │
-╰─────────────────╯│ Wed   32/20 0% ┄━━━┄││ Sun      04:43 21:21 · 16h38m     │
-                   │ Thu   33/20 0% ┄━━━┄││ 🌓 Moon  First quarter            │
-                   │ Sat   37/24 0% ┄━━━━││ Humidity 31% dew10°  ██░░░░        │
-                   │ ...                 ││ Air      39 Fair  ██░░░░           │
-                   ╰─────────────────────╯╰───────────────────────────────────╯
-```
+- Main location in full detail, a second one alongside it for comparison, as many as you like in the list.
+- Current conditions: block-digit temperature, feels-like, wind and gusts, cloud cover, rain, and the location's clock against UTC.
+- Hourly strip for the selected day with icon, temperature, rain-chance bar and percentage. The current hour is highlighted.
+- 15 days in the Days pane. Each row has high and low, rain chance and amount, max UV, wind, and an hourly rain line that turns a deeper blue as chance and amount go up.
+- Detail pane for the selected day: UV, precipitation, sunrise, sunset and daylight length, moon phase. Below that, current humidity and dew point, wind, rain, cloud, pressure, European AQI, and pollen when any is reported.
+- Compare pane shows the other location for the same day, plus how far its clock is ahead or behind.
+- Add a place by name (geocoding search), jump to one, delete one, cycle main and compare. Every change is written back to the config file.
+- Metric and imperial, switched live. Three icon sets: Nerd Font, emoji and plain ASCII.
+- Raster weather icons over the kitty, sixel or iTerm2 graphics protocols where the terminal supports one, text glyphs everywhere else.
 
-The hero panel shows a big block-digit temperature and large condition art.
-Numbers are heat-colored (blue cold → red hot); each Days row carries an hourly
-rain line (dotted when dry, the blue deepening with rain chance and amount); the
-Detail pane has inline gauges for UV, humidity, cloud and air
-quality, plus wind direction, moon phase and daylight length. The selected day
-appears in the Main and Detail titles, so the day you read is never ambiguous.
+Moving through the Days pane moves the rest of the screen with it. Here New York is the main location with Friday selected: the header switches to Friday's high and conditions, the hourly strip and detail pane show Friday, and the compare pane shows London's Friday.
 
-## Install
+![New York as the main location with Friday selected in the Days pane](images/days.png)
+
+`?` opens the cheat sheet. It filters as you type: one character looks up that exact key, two or more search the keys and descriptions.
+
+![Searchable cheat sheet with 24 bindings laid out as cards](images/help.png)
+
+## How it works
+
+- Runs on tokio. Each location is fetched in its own task, forecast and air quality go out together with `tokio::join!`, and results come back to the UI loop over a channel. The UI never waits on the network.
+- Air quality is optional. If that request fails the forecast still renders.
+- Three Open-Meteo endpoints: forecast (12 current, 4 hourly and 11 daily fields), air quality (European AQI, PM2.5, PM10, six pollen species) and geocoding for the add-location search.
+- The forecast asks for 16 days. The 16th comes back incomplete, with a null daily max and the hourly series running out partway, so the model drops it and the Days pane shows 15: today plus 14.
+- Timezone comes from the API (`timezone=auto`). Each location shows its own clock, and the compare pane works out the offset to the main one.
+- Moon phase is computed locally from the date against a 29.53-day synodic month.
+- The first frame is drawn before the terminal graphics probe, which can stall for a couple of seconds under tmux. Icons pop in once the terminal answers.
+- Image resize and encode run on one worker thread per screen slot, so a frame never blocks on image work. A slot gives up after three failed encodes in a row and the rest of the screen carries on.
+- The cheat sheet is structured data, not a formatted block. One test pulls every `KeyCode` the app matches on out of `app.rs` and fails if any of them is missing from the sheet.
+- 32 unit tests: key handling, location clocks, the cheat sheet filter, and the card layout read back from full-frame renders into a ratatui `TestBackend`. `cargo clippy --all-targets` and `cargo fmt --check` are clean.
+
+## Run it
 
 ```bash
-cargo install --path .
-# or just run it
+cargo install --path .    # installs the weather-tui binary
+weather-tui
+
+# or without installing
 cargo run --release
 ```
 
-Requires a recent Rust toolchain.
+Needs Rust 1.90 or newer (the highest `rust-version` in the locked dependencies) and a terminal of at least 80x22. The default `nerd` icon set needs a Nerd Font; `emoji` and `ascii` work anywhere.
 
-## Keys
-
-```
-tab / shift-tab   cycle panes (Locations / Hourly / Days)
-h / l   ←/→       previous / next pane
-j / k   ↓/↑       move within the focused pane
-t / home          jump to today + current hour
-s                 next main location, the old one becomes compare
-x                 cycle the compare location
-g                 go to a location (picker)
-a                 add a location (search by name)
-d                 delete the current location (confirm)
-u                 toggle metric / imperial
-r                 refresh now
-?                 cheat sheet — type to filter it, ? or esc closes
-q / ctrl+c        quit
-```
-
-## Configuration
-
-Config lives at `~/.config/weather-app/config.toml` and is created on first run.
+On Linux the config lives at `~/.config/weather-tui/config.toml` (or under `$XDG_CONFIG_HOME`). The first run writes one with London and New York; add your own places with `a`. The screenshots use this config, cut to two of its three places:
 
 ```toml
 units = "metric"        # metric | imperial
 icons = "nerd"          # nerd | emoji | ascii
-graphics = "auto"       # auto = raster icons where supported; off = glyphs only
-refresh_minutes = 30    # auto-refresh interval; 0 disables
-default = "london"      # location shown in the main pane
-compare = "new-york"   # location shown in the compare pane
+graphics = "auto"       # auto uses image icons where the terminal supports them, off is glyphs only
+refresh_minutes = 30    # 0 turns auto-refresh off
+default = "manchester"  # main pane
+compare = "new-york"    # compare pane
 
 [[locations]]
-key = "london"
-name = "London"
-lat = 51.50853
-lon = -0.12574
+key = "manchester"
+name = "Manchester"
+lat = 53.48095
+lon = -2.23743
 country = "United Kingdom"
+
+[[locations]]
+key = "new-york"
+name = "New York"
+lat = 40.71427
+lon = -74.00597
+country = "United States"
 ```
 
-Locations added or deleted in-app (`a` / `d`) are written back here. The `nerd` icon set needs a
-Nerd Font in your terminal; `emoji` and `ascii` work anywhere.
+Keys:
 
-With `graphics = "auto"`, the hero, hourly and days panes render real image icons
-in terminals that speak the kitty graphics, sixel or iTerm2 protocol (including
-inside tmux with passthrough enabled). Anywhere else it transparently falls back
-to the text glyph set, so nothing breaks.
+```
+tab, shift-tab, h, l    switch pane (Locations, Hourly, Days)
+j, k                    move in the focused pane
+t                       back to today and the current hour
+s                       next main location, the old one becomes compare
+x                       cycle the compare location
+g, a, d                 go to, add, delete a location
+u                       metric / imperial
+r                       refresh now
+?                       cheat sheet
+q, ctrl+c               quit
+```
 
-## Data
+Arrow keys and home work as well.
 
-- Current, hourly and 15-day daily forecast: Open-Meteo Forecast API
-  (temperature, feels-like, wind speed/gusts/direction, cloud cover, pressure,
-  humidity, dew point, UV, precipitation amount/probability, daylight duration)
-- Air quality and pollen: Open-Meteo Air Quality API (European coverage)
-- Location search: Open-Meteo Geocoding API
-- Moon phase is computed locally from the date
-- Image icons: [Meteocons](https://github.com/basmilius/weather-icons) by Bas
-  Milius (MIT), bundled under `assets/icons/`
+## Stack
 
-All free for non-commercial use, no key required.
+Rust 2024, ratatui 0.30 on crossterm, tokio, reqwest with rustls, serde and toml, chrono, directories, and ratatui-image for the terminal graphics protocols. 4,525 lines over 10 modules, tests included.
+
+## Data and credits
+
+- Forecast, air quality and geocoding from [Open-Meteo](https://open-meteo.com). Free for non-commercial use, no key, data under CC BY 4.0. Pollen covers Europe only.
+- Image icons are [Meteocons](https://github.com/basmilius/weather-icons) by Bas Milius, MIT licensed, bundled in `assets/icons/`.
