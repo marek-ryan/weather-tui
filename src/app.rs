@@ -126,6 +126,8 @@ pub struct App {
     pub last_refresh: Instant,
     /// Bumped on every refresh; replies tagged with an older round are dropped.
     pub fetch_round: u64,
+    /// Why the last config save failed. Only the cheat sheet shows it.
+    pub save_error: Option<String>,
     pub should_quit: bool,
 }
 
@@ -156,6 +158,7 @@ impl App {
             modal: None,
             last_refresh: Instant::now(),
             fetch_round: 0,
+            save_error: None,
             should_quit: false,
         };
         if app.compare_idx == app.main_idx && app.locations.len() > 1 {
@@ -210,9 +213,11 @@ impl App {
         }
     }
 
-    fn persist(&self) {
+    fn persist(&mut self) {
         let cfg = self.snapshot_config();
-        let _ = config::save(&cfg, &self.config_path);
+        self.save_error = config::save(&cfg, &self.config_path)
+            .err()
+            .map(|e| format!("{e:#}"));
     }
 
     /// Position the hourly window: the current hour for today, midnight otherwise.
@@ -706,6 +711,17 @@ mod tests {
         assert!(matches!(app.locations[0].data, LoadState::Loading));
         reply(&mut app, 1, Ok(model::sample()));
         assert!(ready(&app));
+    }
+
+    #[test]
+    fn a_failed_save_is_kept_for_the_sheet() {
+        // A plain file where the config directory should be makes the save fail.
+        let blocker = std::env::temp_dir().join("weather-tui-save-blocker");
+        std::fs::write(&blocker, "").unwrap();
+        let mut app = App::new(Config::default(), blocker.join("config.toml"));
+        press(&mut app, KeyCode::Char('s'));
+        let error = app.save_error.as_deref().unwrap_or_default();
+        assert!(error.contains("weather-tui-save-blocker"), "{error}");
     }
 
     #[test]

@@ -12,7 +12,7 @@ Keyboard-driven weather dashboard for the terminal, written in Rust. One screen,
 - 15 days in the Days pane. Each row has high and low, rain chance and amount, max UV, wind, and an hourly rain line that turns a deeper blue as chance and amount go up.
 - Detail pane for the selected day: UV, precipitation, sunrise, sunset and daylight length, moon phase. Below that, current humidity and dew point, wind, rain, cloud, pressure, European AQI, and pollen when any is reported.
 - Compare pane shows the other location for the same day, plus how far its clock is ahead or behind.
-- Add a place by name (geocoding search), jump to one, delete one, cycle main and compare. Every change is written back to the config file.
+- Add a place by name (geocoding search), jump to one, delete one, cycle main and compare. Every change is written back to the config file. If a save fails, the reason shows at the top of the cheat sheet, out of the way of the dashboard.
 - Metric and imperial, switched live. Three icon sets: Nerd Font, emoji and plain ASCII.
 - Raster weather icons over the kitty, sixel or iTerm2 graphics protocols where the terminal supports one, text glyphs everywhere else.
 

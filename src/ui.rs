@@ -1062,7 +1062,7 @@ fn compare_lines(app: &App, d: &WeatherData) -> Vec<Line<'static>> {
 
 fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
     match modal {
-        Modal::Help { query } => draw_help(f, query, area),
+        Modal::Help { query } => draw_help(f, query, app.save_error.as_deref(), area),
         Modal::Goto { selected } => {
             let items: Vec<ListItem> = app
                 .locations
@@ -1162,7 +1162,7 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
 ///
 /// Full screen on purpose. Seeing every binding at once is the point, so
 /// there is nothing to scroll and nothing to page through.
-fn draw_help(f: &mut Frame, query: &str, area: Rect) {
+fn draw_help(f: &mut Frame, query: &str, save_error: Option<&str>, area: Rect) {
     let accent = Style::default().fg(ACCENT).add_modifier(Modifier::BOLD);
     let dim = Style::default().fg(DIM);
 
@@ -1209,6 +1209,18 @@ fn draw_help(f: &mut Frame, query: &str, area: Rect) {
         Paragraph::new(split_line(width, search, Span::styled(count, dim))),
         rows[1],
     );
+
+    // Kept off the dashboard: someone wondering why a change did not stick
+    // finds the reason here.
+    if let Some(e) = save_error {
+        f.render_widget(
+            Paragraph::new(Span::styled(
+                format!("config not saved: {e}"),
+                Style::default().fg(Color::Red),
+            )),
+            rows[2],
+        );
+    }
 
     let sections = help::filtered(query);
     if sections.is_empty() {
@@ -1674,6 +1686,15 @@ mod tests {
         let shown = screen(&mut app);
         assert!(shown.contains("update failed"), "{shown}");
         assert!(!shown.contains("error: offline"), "{shown}");
+    }
+
+    #[test]
+    fn a_save_error_shows_on_the_sheet_and_nowhere_else() {
+        let mut app = fresh();
+        app.save_error = Some("writing config.toml: permission denied".into());
+        assert!(!screen(&mut app).contains("config not saved"));
+        press(&mut app, KeyCode::Char('?'));
+        assert!(screen(&mut app).contains("config not saved: writing config.toml"));
     }
 
     #[test]
