@@ -165,9 +165,28 @@ impl Default for Config {
 }
 
 pub fn config_path() -> Result<PathBuf> {
-    let dirs = ProjectDirs::from("", "", "weather-app")
+    let dirs = ProjectDirs::from("", "", "weather-tui")
         .context("could not determine a config directory")?;
-    Ok(dirs.config_dir().join("config.toml"))
+    let path = dirs.config_dir().join("config.toml");
+    if !path.exists() {
+        adopt_legacy_config(&path);
+    }
+    Ok(path)
+}
+
+/// Releases before the rename kept the config under "weather-app". Copy it over
+/// once so saved locations survive; the old file is left in place.
+fn adopt_legacy_config(path: &Path) {
+    let Some(old) = ProjectDirs::from("", "", "weather-app") else {
+        return;
+    };
+    let old = old.config_dir().join("config.toml");
+    if old.exists() {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::copy(&old, path);
+    }
 }
 
 /// Load the config, writing a default file on first run.

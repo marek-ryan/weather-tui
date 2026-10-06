@@ -18,7 +18,7 @@ const POLLEN_FIELDS: &str =
 
 pub fn client() -> Client {
     Client::builder()
-        .user_agent("weather-app/0.1")
+        .user_agent("weather-tui/0.1")
         .build()
         .expect("failed to build HTTP client")
 }
