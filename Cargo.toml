@@ -2,6 +2,9 @@
 name = "weather-app"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.90"
+license = "MIT"
+description = "Keyboard-driven terminal weather dashboard on Open-Meteo"
 
 [dependencies]
 anyhow = "1.0.102"
