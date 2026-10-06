@@ -203,7 +203,11 @@ impl App {
         self.hour_offset = if self.selected_day == 0 {
             // Keep a couple of hours of lead-in to the left of "now" so the
             // highlighted current hour is easy to spot rather than flush-left.
-            (Local::now().hour() as usize).saturating_sub(2)
+            let hour = self
+                .main_state()
+                .and_then(|s| s.data.data())
+                .map_or_else(|| Local::now().hour(), |d| d.local_now().hour());
+            (hour as usize).saturating_sub(2)
         } else {
             0
         };
@@ -560,7 +564,7 @@ mod tests {
     fn app() -> App {
         App::new(
             Config::default(),
-            std::env::temp_dir().join("weather-app-key-test.toml"),
+            std::env::temp_dir().join("weather-tui-key-test.toml"),
         )
     }
 

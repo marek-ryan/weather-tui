@@ -175,7 +175,12 @@ pub fn moon_glyph(date: NaiveDate, set: IconSet) -> &'static str {
     let idx = ((moon_fraction(date) * 8.0).round() as usize) % 8;
     match set {
         IconSet::Ascii => ["( )", "(_)", "(D", "(O", "(O)", "O)", "C)", "(_)"][idx],
-        _ => ["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"][idx],
+        IconSet::Emoji => ["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"][idx],
+        // nf-weather-moon_alt_*: outlined, single width, readable on dark backgrounds
+        IconSet::Nerd => [
+            "\u{e3e3}", "\u{e3ca}", "\u{e3ce}", "\u{e3d1}", "\u{e3d5}", "\u{e3d8}", "\u{e3dc}",
+            "\u{e3df}",
+        ][idx],
     }
 }
 

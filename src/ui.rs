@@ -191,8 +191,11 @@ fn draw_hero(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
     let name = state.map(|s| s.loc.name.as_str()).unwrap_or("\u{2014}");
     let day_str = state
         .and_then(|s| s.data.data())
-        .and_then(|d| d.days.get(app.selected_day))
-        .map(|d| full_day_label(d.date))
+        .and_then(|d| {
+            d.days
+                .get(app.selected_day)
+                .map(|day| full_day_label(day.date, Some(d)))
+        })
         .unwrap_or_default();
     let block = pane(
         &titled(app, Metric::Marker, &format!("{name}  \u{2014}  {day_str}")),
@@ -279,22 +282,45 @@ fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect, gfx: &mut
         Line::from(""),
     ];
 
-    let arrow = art::wind_arrow(d.current.wind_dir);
-    let card = art::wind_cardinal(d.current.wind_dir);
-    lines.push(metric_line(
-        icons::metric_icon(Metric::Wind, app.icons),
-        format!(
+    // A future day has no "current" conditions, so show its daily figures.
+    let future = day.filter(|_| !is_today);
+    let (wind, wind_dir) = future.map_or((d.current.wind, d.current.wind_dir), |x| {
+        (x.wind, x.wind_dir)
+    });
+    let arrow = art::wind_arrow(wind_dir);
+    let card = art::wind_cardinal(wind_dir);
+    let wind_text = match future {
+        Some(_) => format!(
+            "wind {arrow} {}{} {card}   max",
+            ti(wind),
+            app.units.wind_label()
+        ),
+        None => format!(
             "wind {arrow} {}{} {card}   gust {}{}",
-            ti(d.current.wind),
+            ti(wind),
             app.units.wind_label(),
             ti(d.current.gusts),
             app.units.wind_label()
         ),
+    };
+    lines.push(metric_line(
+        icons::metric_icon(Metric::Wind, app.icons),
+        wind_text,
         Color::Gray,
     ));
 
     let mut last = Vec::new();
-    if let Some(cc) = d.current.cloud_cover {
+    if let Some(x) = future {
+        last.push(Span::styled(
+            format!(
+                "{} rain {:.1}{} total",
+                icons::metric_icon(Metric::Precip, app.icons),
+                x.precip_sum,
+                app.units.precip_label()
+            ),
+            Style::default().fg(PRECIP),
+        ));
+    } else if let Some(cc) = d.current.cloud_cover {
         last.push(Span::styled(
             format!(
                 "{}  cloud {}%",
@@ -305,15 +331,17 @@ fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect, gfx: &mut
         ));
         last.push(Span::raw("   "));
     }
-    last.push(Span::styled(
-        format!(
-            "{} rain {:.1}{}",
-            icons::metric_icon(Metric::Precip, app.icons),
-            d.current.precip,
-            app.units.precip_label()
-        ),
-        Style::default().fg(PRECIP),
-    ));
+    if future.is_none() {
+        last.push(Span::styled(
+            format!(
+                "{} rain {:.1}{}",
+                icons::metric_icon(Metric::Precip, app.icons),
+                d.current.precip,
+                app.units.precip_label()
+            ),
+            Style::default().fg(PRECIP),
+        ));
+    }
     lines.push(Line::from(last));
 
     lines.push(metric_line(
@@ -378,7 +406,7 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
     };
     let visible = &hours[start..(start + vis).min(num)];
 
-    let now = Local::now().naive_local();
+    let now = d.local_now();
     let imperial = app.units == Units::Imperial;
     let mut times = Vec::new();
     let mut symbols = Vec::new();
@@ -755,7 +783,7 @@ fn draw_detail(f: &mut Frame, app: &App, area: Rect) {
         &titled(
             app,
             Metric::Calendar,
-            &format!("Detail \u{b7} {}", full_day_label(day.date)),
+            &format!("Detail \u{b7} {}", full_day_label(day.date, Some(d))),
         ),
         false,
     );
@@ -1500,8 +1528,8 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
-fn full_day_label(date: NaiveDate) -> String {
-    let today = Local::now().date_naive();
+fn full_day_label(date: NaiveDate, data: Option<&WeatherData>) -> String {
+    let today = data.map_or_else(|| Local::now().date_naive(), |d| d.local_now().date());
     let base = date.format("%a %-d %b").to_string();
     if date == today {
         format!("Today \u{b7} {base}")
@@ -1541,7 +1569,7 @@ mod tests {
     fn fresh() -> App {
         App::new(
             Config::default(),
-            std::env::temp_dir().join("weather-app-ui-test.toml"),
+            std::env::temp_dir().join("weather-tui-ui-test.toml"),
         )
     }
 

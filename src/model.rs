@@ -1,4 +1,4 @@
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime};
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeDelta, Utc};
 use serde::Deserialize;
 
 // ---------------------------------------------------------------------------
@@ -115,6 +115,18 @@ pub struct WeatherData {
     pub utc_offset: i64,
     /// Short timezone label from the API (e.g. "GMT+2").
     pub tz_abbr: String,
+}
+
+impl WeatherData {
+    /// Wall-clock time at this location, which can differ from the machine's.
+    pub fn local_now(&self) -> NaiveDateTime {
+        clock_at(Utc::now(), self.utc_offset)
+    }
+}
+
+/// Shift a UTC instant to a fixed offset and drop the zone.
+pub fn clock_at(utc: DateTime<Utc>, offset_secs: i64) -> NaiveDateTime {
+    (utc + TimeDelta::seconds(offset_secs)).naive_utc()
 }
 
 #[derive(Debug, Clone)]
@@ -342,4 +354,22 @@ fn build_air(a: AirResponse, current_time: &str) -> AirNow {
         out.olive = pick(&h.olive_pollen);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{TimeZone, Timelike};
+
+    #[test]
+    fn clock_follows_the_location_offset() {
+        let utc = Utc.with_ymd_and_hms(2026, 10, 6, 7, 45, 0).unwrap();
+        assert_eq!(clock_at(utc, -4 * 3600).hour(), 3);
+        assert_eq!(clock_at(utc, 3600).hour(), 8);
+        let before_midnight = Utc.with_ymd_and_hms(2026, 10, 6, 23, 30, 0).unwrap();
+        assert_eq!(
+            clock_at(before_midnight, 2 * 3600).date().to_string(),
+            "2026-10-07"
+        );
+    }
 }
