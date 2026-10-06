@@ -36,7 +36,7 @@ Moving through the Days pane moves the rest of the screen with it. Here New York
 - The first frame is drawn before the terminal graphics probe, which can stall for a couple of seconds under tmux. Icons pop in once the terminal answers.
 - Image resize and encode run on one worker thread per screen slot, so a frame never blocks on image work. A slot gives up after three failed encodes in a row and the rest of the screen carries on.
 - The cheat sheet is structured data, not a formatted block. One test pulls every `KeyCode` the app matches on out of `app.rs` and fails if any of them is missing from the sheet.
-- 32 unit tests: key handling, location clocks, the cheat sheet filter, and the card layout read back from full-frame renders into a ratatui `TestBackend`. `cargo clippy --all-targets` and `cargo fmt --check` are clean.
+- 39 unit tests: key handling, refresh and out-of-date replies, location clocks, forecast parsing against a recorded Open-Meteo reply, the cheat sheet filter, and the card layout read back from full-frame renders into a ratatui `TestBackend`. CI runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` on every push.
 
 ## Run it
 
@@ -94,7 +94,7 @@ Arrow keys and home work as well.
 
 ## Stack
 
-Rust 2024, ratatui 0.30 on crossterm, tokio, reqwest with rustls, serde and toml, chrono, directories, and ratatui-image for the terminal graphics protocols. 4,525 lines over 10 modules, tests included.
+Rust 2024, ratatui 0.30 on crossterm, tokio, reqwest with rustls, serde and toml, chrono, directories, and ratatui-image for the terminal graphics protocols. 4,715 lines over 10 modules, tests included.
 
 ## Data and credits
 
