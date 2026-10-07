@@ -722,7 +722,7 @@ fn draw_days_images(
 }
 
 /// A per-day precipitation line, stretched across `width` by time of day. Dry
-/// hours are a grey dotted baseline; rainy hours are a solid block whose blue
+/// hours are a gray dotted baseline; rainy hours are a solid block whose blue
 /// deepens with the chance of rain and the amount of rainfall.
 fn precip_bar(hours: &[&HourPoint], width: usize) -> Vec<Span<'static>> {
     if width == 0 {
