@@ -1,6 +1,6 @@
 # weather-tui
 
-Keyboard-driven weather dashboard for the terminal, written in Rust. One screen, lazygit-style panes, live data from Open-Meteo with no API key.
+Keyboard-driven weather dashboard for the terminal, written in Rust. Current conditions, an hourly strip, a 15-day forecast, air quality and pollen where reported, on one screen of lazygit-style panes, with a second location alongside for comparison. Live data from Open-Meteo with no API key.
 
 ![Dashboard with Manchester as the main location and New York in the compare pane](images/dashboard.png)
 
