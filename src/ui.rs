@@ -16,20 +16,13 @@ use crate::graphics::Graphics;
 use crate::help::{self, CardLine, Entry};
 use crate::icons::{self, Metric};
 use crate::model::{DayPoint, HourPoint, WeatherData};
+use crate::theme::palette;
 
-// Palette — one accent for focus/selection; everything else is semantic.
-const ACCENT: Color = Color::Cyan;
-const DIM: Color = Color::DarkGray;
-const LABEL: Color = Color::Rgb(128, 138, 148);
+// Data colors stay fixed; chrome comes from theme::palette().
 const PRECIP: Color = Color::Rgb(96, 162, 232);
 const SUNRISE: Color = Color::Rgb(240, 200, 90);
 const SUNSET: Color = Color::Rgb(255, 142, 60);
 const POLLEN: Color = Color::Rgb(120, 200, 120);
-const VALUE: Color = Color::Rgb(208, 214, 222);
-
-// A key reads as a physical key: light text on a raised block.
-const KEY_FG: Color = Color::Rgb(235, 219, 178);
-const KEY_BG: Color = Color::Rgb(60, 56, 54);
 
 pub fn render(f: &mut Frame, app: &mut App, gfx: &mut Option<Graphics>) {
     let area = f.area();
@@ -40,7 +33,7 @@ pub fn render(f: &mut Frame, app: &mut App, gfx: &mut Option<Graphics>) {
         );
         f.render_widget(
             Paragraph::new(msg)
-                .style(Style::default().fg(DIM))
+                .style(Style::default().fg(palette().dim))
                 .alignment(Alignment::Center),
             area,
         );
@@ -103,8 +96,8 @@ fn draw_locations(f: &mut Frame, app: &App, area: Rect) {
                     format!("{}\u{b0}", ti(d.current.temp)),
                     art::temp_color(d.current.temp, app.units == Units::Imperial),
                 ),
-                LoadState::Loading => ("\u{2026}".into(), DIM),
-                LoadState::Failed(_) => ("!".into(), Color::Red),
+                LoadState::Loading => ("\u{2026}".into(), palette().dim),
+                LoadState::Failed(_) => ("!".into(), palette().error),
             };
             let mut marks = String::new();
             if i == app.main_idx {
@@ -115,14 +108,17 @@ fn draw_locations(f: &mut Frame, app: &App, area: Rect) {
             }
             // Accent only the selected name; temperatures keep their heat color.
             let name_style = if i == app.main_idx {
-                Style::default().fg(ACCENT)
+                Style::default().fg(palette().accent)
             } else {
                 Style::default()
             };
             Line::from(vec![
                 Span::styled(format!("{:<13}", truncate(&ls.loc.name, 13)), name_style),
                 Span::styled(format!("{temp:>4}"), Style::default().fg(tcolor)),
-                Span::styled(format!(" {marks:<2}"), Style::default().fg(ACCENT)),
+                Span::styled(
+                    format!(" {marks:<2}"),
+                    Style::default().fg(palette().accent),
+                ),
             ])
         })
         .map(ListItem::new)
@@ -179,8 +175,8 @@ fn draw_status(f: &mut Frame, app: &App, area: Rect) {
         app.refresh_minutes
     );
     let lines = vec![
-        Line::from(Span::styled(l1, Style::default().fg(Color::Gray))),
-        Line::from(Span::styled(l2, Style::default().fg(DIM))),
+        Line::from(Span::styled(l1, Style::default().fg(palette().text))),
+        Line::from(Span::styled(l2, Style::default().fg(palette().dim))),
     ];
     f.render_widget(
         Paragraph::new(lines).block(pane(&titled(app, Metric::Clock, "Status"), false)),
@@ -215,12 +211,15 @@ fn draw_hero(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
         Some(LoadState::Failed(e)) => f.render_widget(
             Paragraph::new(Span::styled(
                 format!("error: {e}"),
-                Style::default().fg(Color::Red),
+                Style::default().fg(palette().error),
             )),
             inner,
         ),
         _ => f.render_widget(
-            Paragraph::new(Span::styled("Loading\u{2026}", Style::default().fg(DIM))),
+            Paragraph::new(Span::styled(
+                "Loading\u{2026}",
+                Style::default().fg(palette().dim),
+            )),
             inner,
         ),
     }
@@ -265,17 +264,17 @@ fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect, gfx: &mut
     let side1 = if is_today {
         Span::styled(
             format!("  feels {}\u{b0}", ti(d.current.feels)),
-            Style::default().fg(Color::Gray),
+            Style::default().fg(palette().text),
         )
     } else {
-        Span::styled("  daytime high", Style::default().fg(Color::Gray))
+        Span::styled("  daytime high", Style::default().fg(palette().text))
     };
     let (hi, lo) = day
         .map(|x| (ti(x.tmax), ti(x.tmin)))
         .unwrap_or((ti(value), ti(value)));
     let side2 = Span::styled(
         format!("  hi {hi}\u{b0}  lo {lo}\u{b0}"),
-        Style::default().fg(Color::Gray),
+        Style::default().fg(palette().text),
     );
 
     let mut lines = vec![
@@ -312,7 +311,7 @@ fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect, gfx: &mut
     lines.push(metric_line(
         icons::metric_icon(Metric::Wind, app.icons),
         wind_text,
-        Color::Gray,
+        palette().text,
     ));
 
     let mut last = Vec::new();
@@ -333,7 +332,7 @@ fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect, gfx: &mut
                 icons::weather_icon(3, true, app.icons),
                 ti(cc)
             ),
-            Style::default().fg(Color::Gray),
+            Style::default().fg(palette().text),
         ));
         last.push(Span::raw("   "));
     }
@@ -358,7 +357,7 @@ fn render_hero(f: &mut Frame, app: &App, d: &WeatherData, inner: Rect, gfx: &mut
             d.tz_abbr,
             utc_time()
         ),
-        Color::Gray,
+        palette().text,
     ));
 
     f.render_widget(Paragraph::new(lines), cols[1]);
@@ -376,7 +375,10 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
 
     let Some(d) = app.main_state().and_then(|s| s.data.data()) else {
         f.render_widget(
-            Paragraph::new(Span::styled("loading\u{2026}", Style::default().fg(DIM))),
+            Paragraph::new(Span::styled(
+                "loading\u{2026}",
+                Style::default().fg(palette().dim),
+            )),
             inner,
         );
         return;
@@ -392,7 +394,10 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
         .collect();
     if hours.is_empty() {
         f.render_widget(
-            Paragraph::new(Span::styled("no hourly data", Style::default().fg(DIM))),
+            Paragraph::new(Span::styled(
+                "no hourly data",
+                Style::default().fg(palette().dim),
+            )),
             inner,
         );
         return;
@@ -429,10 +434,10 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
         };
         let time_style = if is_now {
             Style::default()
-                .fg(ACCENT)
+                .fg(palette().accent)
                 .add_modifier(Modifier::REVERSED | Modifier::BOLD)
         } else {
-            Style::default().fg(Color::Gray)
+            Style::default().fg(palette().text)
         };
         times.push(Span::styled(
             center(&format!("{:02}", h.time.hour()), cell),
@@ -440,7 +445,7 @@ fn draw_hourly(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>)
         ));
         symbols.push(Span::styled(
             center(icons::weather_icon(h.code, true, app.icons), cell),
-            Style::default().fg(ACCENT).add_modifier(emph),
+            Style::default().fg(palette().accent).add_modifier(emph),
         ));
         temps.push(Span::styled(
             center(&format!("{}\u{b0}", ti(h.temp)), cell),
@@ -539,9 +544,11 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
                 day.date.format("%a").to_string()
             };
             let label_style = if i == 0 {
-                Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(palette().accent)
+                    .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(VALUE)
+                Style::default().fg(palette().value)
             };
             let prob = day
                 .precip_prob
@@ -551,7 +558,7 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
             let date = day.date.format("%e %b").to_string();
             let mut spans = vec![
                 Span::styled(format!("{label:<5}"), label_style),
-                Span::styled(format!(" {date:<6} "), Style::default().fg(DIM)),
+                Span::styled(format!(" {date:<6} "), Style::default().fg(palette().dim)),
                 Span::styled(
                     icons::weather_icon(day.code, true, app.icons),
                     Style::default().fg(icon_color).add_modifier(Modifier::BOLD),
@@ -561,7 +568,7 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
                     format!("{:>2}", ti(day.tmax)),
                     Style::default().fg(art::temp_color(day.tmax, imperial)),
                 ),
-                Span::styled("/", Style::default().fg(DIM)),
+                Span::styled("/", Style::default().fg(palette().dim)),
                 Span::styled(
                     format!("{:<2}", ti(day.tmin)),
                     Style::default().fg(art::temp_color(day.tmin, imperial)),
@@ -577,7 +584,7 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
                 ),
                 Span::styled(
                     format!("  {} {:>2}", art::wind_arrow(day.wind_dir), ti(day.wind)),
-                    Style::default().fg(Color::Gray),
+                    Style::default().fg(palette().text),
                 ),
                 Span::raw(" "),
             ];
@@ -597,8 +604,8 @@ fn draw_days(f: &mut Frame, app: &App, area: Rect, gfx: &mut Option<Graphics>) {
         .block(block)
         .highlight_style(
             Style::default()
-                .bg(ACCENT)
-                .fg(Color::Black)
+                .bg(palette().accent)
+                .fg(palette().on_accent)
                 .add_modifier(Modifier::BOLD),
         )
         .highlight_symbol("\u{275a} ");
@@ -661,9 +668,11 @@ fn draw_days_images(
             day.date.format("%a").to_string()
         };
         let label_style = if selected {
-            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
+            Style::default()
+                .fg(palette().accent)
+                .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(VALUE)
+            Style::default().fg(palette().value)
         };
         let prob = day
             .precip_prob
@@ -673,15 +682,15 @@ fn draw_days_images(
         let line1 = Line::from(vec![
             Span::styled(
                 if selected { "\u{275a} " } else { "  " },
-                Style::default().fg(ACCENT),
+                Style::default().fg(palette().accent),
             ),
             Span::styled(format!("{label:<5}"), label_style),
-            Span::styled(format!(" {date:<6} "), Style::default().fg(DIM)),
+            Span::styled(format!(" {date:<6} "), Style::default().fg(palette().dim)),
             Span::styled(
                 format!("{:>2}", ti(day.tmax)),
                 Style::default().fg(art::temp_color(day.tmax, imperial)),
             ),
-            Span::styled("/", Style::default().fg(DIM)),
+            Span::styled("/", Style::default().fg(palette().dim)),
             Span::styled(
                 format!("{:<2}", ti(day.tmin)),
                 Style::default().fg(art::temp_color(day.tmin, imperial)),
@@ -697,7 +706,7 @@ fn draw_days_images(
             ),
             Span::styled(
                 format!("  {} {:>2}", art::wind_arrow(day.wind_dir), ti(day.wind)),
-                Style::default().fg(Color::Gray),
+                Style::default().fg(palette().text),
             ),
         ]);
         let day_hours: Vec<&HourPoint> = d
@@ -735,7 +744,7 @@ fn precip_bar(hours: &[&HourPoint], width: usize) -> Vec<Span<'static>> {
     if num == 0 || !wet {
         return vec![Span::styled(
             "\u{2504}".repeat(width),
-            Style::default().fg(DIM),
+            Style::default().fg(palette().dim),
         )];
     }
     let mut spans = Vec::with_capacity(width);
@@ -745,7 +754,7 @@ fn precip_bar(hours: &[&HourPoint], width: usize) -> Vec<Span<'static>> {
         if prob <= 0 && h.precip <= 0.0 {
             spans.push(Span::styled(
                 "\u{2504}".to_string(),
-                Style::default().fg(DIM),
+                Style::default().fg(palette().dim),
             ));
         } else {
             spans.push(Span::styled(
@@ -843,7 +852,7 @@ fn detail_lines(app: &App, d: &WeatherData, day: &DayPoint) -> Vec<Line<'static>
                     .map(|dp| format!("  dew {}\u{b0}", ti(dp)))
                     .unwrap_or_default()
             ),
-            Color::Gray,
+            palette().text,
             Some(d.current.humidity / 100.0),
         ),
         metric_line(
@@ -857,7 +866,7 @@ fn detail_lines(app: &App, d: &WeatherData, day: &DayPoint) -> Vec<Line<'static>
                 art::wind_cardinal(d.current.wind_dir),
                 ti(d.current.gusts)
             ),
-            Color::Gray,
+            palette().text,
         ),
         metric_line(
             ic(Metric::Precip),
@@ -875,7 +884,7 @@ fn detail_lines(app: &App, d: &WeatherData, day: &DayPoint) -> Vec<Line<'static>
             icons::weather_icon(3, true, app.icons),
             "Cloud",
             format!("{:.0}%", cc),
-            Color::Gray,
+            palette().text,
             Some(cc / 100.0),
         ));
     }
@@ -883,7 +892,7 @@ fn detail_lines(app: &App, d: &WeatherData, day: &DayPoint) -> Vec<Line<'static>
         lines.push(metric_line(
             ic(Metric::Pressure),
             format!("{:<9}{p:.0} hPa", "Pressure"),
-            Color::Gray,
+            palette().text,
         ));
     }
     if let Some(aqi) = d.air.aqi {
@@ -913,7 +922,7 @@ fn sun_line(app: &App, day: &DayPoint) -> Line<'static> {
     }
     spans.push(Span::styled(
         format!("{:<9}", "Sun"),
-        Style::default().fg(LABEL),
+        Style::default().fg(palette().label),
     ));
     spans.push(Span::styled(
         day.sunrise.format("%H:%M").to_string(),
@@ -934,7 +943,7 @@ fn sun_line(app: &App, day: &DayPoint) -> Line<'static> {
     if let Some(secs) = day.daylight {
         spans.push(Span::styled(
             format!("  \u{b7} {}", dur_hm(secs)),
-            Style::default().fg(DIM),
+            Style::default().fg(palette().dim),
         ));
     }
     Line::from(spans)
@@ -983,7 +992,7 @@ fn compare_lines(app: &App, d: &WeatherData) -> Vec<Line<'static>> {
     let imperial = app.units == Units::Imperial;
 
     let mut lines = vec![Line::from(vec![
-        Span::styled(format!("{icon}  "), Style::default().fg(ACCENT)),
+        Span::styled(format!("{icon}  "), Style::default().fg(palette().accent)),
         Span::styled(
             icons::weather_desc(code).to_string(),
             Style::default().add_modifier(Modifier::BOLD),
@@ -1008,7 +1017,7 @@ fn compare_lines(app: &App, d: &WeatherData) -> Vec<Line<'static>> {
         lines.push(Line::from(vec![
             Span::styled(
                 format!("{}  ", ic(Metric::Temp)),
-                Style::default().fg(Color::Gray),
+                Style::default().fg(palette().text),
             ),
             Span::styled(
                 format!("hi {}\u{b0}", ti(x.tmax)),
@@ -1040,7 +1049,7 @@ fn compare_lines(app: &App, d: &WeatherData) -> Vec<Line<'static>> {
             app.units.wind_label(),
             art::wind_cardinal(d.current.wind_dir)
         ),
-        Color::Gray,
+        palette().text,
     ));
 
     let main_offset = app
@@ -1052,7 +1061,7 @@ fn compare_lines(app: &App, d: &WeatherData) -> Vec<Line<'static>> {
         Some(diff) => format!("{} {} \u{b7} {diff}", local_time(d.utc_offset), d.tz_abbr),
         None => format!("{} {}", local_time(d.utc_offset), d.tz_abbr),
     };
-    lines.push(metric_line(ic(Metric::Clock), time_text, Color::Gray));
+    lines.push(metric_line(ic(Metric::Clock), time_text, palette().text));
     lines
 }
 
@@ -1084,29 +1093,35 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
             st.select(Some(*selected));
             let list = List::new(items)
                 .block(modal_block("Go to location"))
-                .highlight_style(Style::default().bg(ACCENT).fg(Color::Black))
+                .highlight_style(
+                    Style::default()
+                        .bg(palette().accent)
+                        .fg(palette().on_accent),
+                )
                 .highlight_symbol("\u{275a} ");
             f.render_stateful_widget(list, rect, &mut st);
         }
         Modal::Add(m) => {
             let mut lines = vec![
                 Line::from(vec![
-                    Span::styled("search: ", Style::default().fg(DIM)),
+                    Span::styled("search: ", Style::default().fg(palette().dim)),
                     Span::styled(
                         format!("{}\u{2588}", m.input),
-                        Style::default().fg(Color::White),
+                        Style::default().fg(palette().bright),
                     ),
                 ]),
                 Line::from(Span::styled(
                     m.status.clone(),
-                    Style::default().fg(Color::Gray),
+                    Style::default().fg(palette().text),
                 )),
                 Line::from(""),
             ];
             for (i, r) in m.results.iter().enumerate() {
                 let marker = if i == m.selected { "\u{275a} " } else { "  " };
                 let style = if i == m.selected {
-                    Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
+                    Style::default()
+                        .fg(palette().accent)
+                        .add_modifier(Modifier::BOLD)
                 } else {
                     Style::default()
                 };
@@ -1118,7 +1133,7 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 "type \u{b7} Enter search/add \u{b7} j/k pick \u{b7} Esc cancel",
-                Style::default().fg(DIM),
+                Style::default().fg(palette().dim),
             )));
             let rect = centered(area, 52, lines.len() as u16 + 2);
             f.render_widget(Clear, rect);
@@ -1133,19 +1148,19 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
             };
             let lines = vec![
                 Line::from(vec![
-                    Span::styled("remove ", Style::default().fg(Color::Gray)),
+                    Span::styled("remove ", Style::default().fg(palette().text)),
                     Span::styled(
                         ls.loc.name.clone(),
                         Style::default()
-                            .fg(Color::White)
+                            .fg(palette().bright)
                             .add_modifier(Modifier::BOLD),
                     ),
-                    Span::styled("?", Style::default().fg(Color::Gray)),
+                    Span::styled("?", Style::default().fg(palette().text)),
                 ]),
                 Line::from(""),
                 Line::from(Span::styled(
                     "y / Enter confirm \u{b7} any other key cancel",
-                    Style::default().fg(DIM),
+                    Style::default().fg(palette().dim),
                 )),
             ];
             let rect = centered(area, 44, lines.len() as u16 + 2);
@@ -1163,8 +1178,10 @@ fn draw_modal(f: &mut Frame, app: &App, modal: &Modal, area: Rect) {
 /// Full screen on purpose. Seeing every binding at once is the point, so
 /// there is nothing to scroll and nothing to page through.
 fn draw_help(f: &mut Frame, query: &str, save_error: Option<&str>, area: Rect) {
-    let accent = Style::default().fg(ACCENT).add_modifier(Modifier::BOLD);
-    let dim = Style::default().fg(DIM);
+    let accent = Style::default()
+        .fg(palette().accent)
+        .add_modifier(Modifier::BOLD);
+    let dim = Style::default().fg(palette().dim);
 
     f.render_widget(Clear, area);
     let rows = Layout::vertical([
@@ -1196,12 +1213,12 @@ fn draw_help(f: &mut Frame, query: &str, save_error: Option<&str>, area: Rect) {
     let typed = if query.is_empty() {
         Span::styled(
             "\u{2588}  a key or a word, e.g. j, tab, locations",
-            Style::default().fg(DIM),
+            Style::default().fg(palette().dim),
         )
     } else {
         Span::styled(
             format!("{query}\u{2588}"),
-            Style::default().fg(Color::White),
+            Style::default().fg(palette().bright),
         )
     };
     let search = vec![Span::styled("search  ", dim), typed];
@@ -1216,7 +1233,7 @@ fn draw_help(f: &mut Frame, query: &str, save_error: Option<&str>, area: Rect) {
         f.render_widget(
             Paragraph::new(Span::styled(
                 format!("config not saved: {e}"),
-                Style::default().fg(Color::Red),
+                Style::default().fg(palette().error),
             )),
             rows[2],
         );
@@ -1311,23 +1328,30 @@ fn fitting(columns: &[Vec<help::Section>], lanes: &[Rect], height: u16) -> Vec<u
 fn draw_help_card(f: &mut Frame, area: Rect, title: &str, entries: &[Entry], inner: usize) {
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(DIM))
+        .border_style(Style::default().fg(palette().border))
         .padding(Padding::horizontal(1))
         .title(Span::styled(
             format!(" {title} "),
-            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(palette().accent)
+                .add_modifier(Modifier::BOLD),
         ));
     let body: Vec<Line> = help::card_lines(entries, inner)
         .into_iter()
         .map(|line| match line {
-            CardLine::Prose(text) => Line::from(Span::styled(text, Style::default().fg(DIM))),
+            CardLine::Prose(text) => {
+                Line::from(Span::styled(text, Style::default().fg(palette().dim)))
+            }
             CardLine::Continued(text) => {
-                Line::from(Span::styled(text, Style::default().fg(Color::Gray)))
+                Line::from(Span::styled(text, Style::default().fg(palette().text)))
             }
             CardLine::Binding { chip, desc } => Line::from(vec![
-                Span::styled(chip, Style::default().fg(KEY_FG).bg(KEY_BG)),
+                Span::styled(
+                    chip,
+                    Style::default().fg(palette().key_fg).bg(palette().key_bg),
+                ),
                 Span::raw("  "),
-                Span::styled(desc, Style::default().fg(Color::Gray)),
+                Span::styled(desc, Style::default().fg(palette().text)),
             ]),
         })
         .collect();
@@ -1352,7 +1376,10 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         app.focus.hint()
     );
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(hint, Style::default().fg(DIM)))),
+        Paragraph::new(Line::from(Span::styled(
+            hint,
+            Style::default().fg(palette().dim),
+        ))),
         area,
     );
 }
@@ -1371,8 +1398,16 @@ fn titled(app: &App, m: Metric, text: &str) -> String {
 }
 
 fn pane(title: &str, focused: bool) -> Block<'static> {
-    let color = if focused { ACCENT } else { DIM };
-    let title_color = if focused { ACCENT } else { Color::Gray };
+    let color = if focused {
+        palette().accent
+    } else {
+        palette().border
+    };
+    let title_color = if focused {
+        palette().accent
+    } else {
+        palette().text
+    };
     Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
@@ -1390,11 +1425,13 @@ fn modal_block(title: &str) -> Block<'static> {
     Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(ACCENT))
+        .border_style(Style::default().fg(palette().accent))
         .padding(Padding::horizontal(1))
         .title(Span::styled(
             format!(" {title} "),
-            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(palette().accent)
+                .add_modifier(Modifier::BOLD),
         ))
 }
 
@@ -1411,7 +1448,11 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
 
 fn render_msg(f: &mut Frame, area: Rect, block: Block, msg: &str) {
     f.render_widget(
-        Paragraph::new(Span::styled(msg.to_string(), Style::default().fg(DIM))).block(block),
+        Paragraph::new(Span::styled(
+            msg.to_string(),
+            Style::default().fg(palette().dim),
+        ))
+        .block(block),
         area,
     );
 }
@@ -1432,7 +1473,7 @@ fn metric_row(
     }
     spans.push(Span::styled(
         format!("{label:<9}"),
-        Style::default().fg(LABEL),
+        Style::default().fg(palette().label),
     ));
     spans.push(Span::styled(value, Style::default().fg(color)));
     if let Some(fr) = gauge {
@@ -1473,7 +1514,9 @@ fn section_header(app: &App, text: &str) -> Line<'static> {
     };
     Line::from(Span::styled(
         format!("{prefix}{text}"),
-        Style::default().fg(DIM).add_modifier(Modifier::ITALIC),
+        Style::default()
+            .fg(palette().dim)
+            .add_modifier(Modifier::ITALIC),
     ))
 }
 

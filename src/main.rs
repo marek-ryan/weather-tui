@@ -6,6 +6,7 @@ mod graphics;
 mod help;
 mod icons;
 mod model;
+mod theme;
 mod ui;
 
 use std::time::Duration;
@@ -26,6 +27,7 @@ use crate::graphics::Graphics;
 async fn main() -> Result<()> {
     let (cfg, path) = config::load()?;
     let mut app = App::new(cfg, path);
+    let mut theme = theme::Watch::start();
 
     let (tx, mut rx) = mpsc::unbounded_channel::<FetchMsg>();
     let client = api::client();
@@ -47,7 +49,15 @@ async fn main() -> Result<()> {
         let _ = enable_raw_mode();
     }
 
-    let result = run(&mut terminal, &mut app, &mut gfx, &client, &tx, &mut rx);
+    let result = run(
+        &mut terminal,
+        &mut app,
+        &mut gfx,
+        &mut theme,
+        &client,
+        &tx,
+        &mut rx,
+    );
     ratatui::restore();
     result
 }
@@ -56,6 +66,7 @@ fn run(
     terminal: &mut DefaultTerminal,
     app: &mut App,
     gfx: &mut Option<Graphics>,
+    theme: &mut theme::Watch,
     client: &Client,
     tx: &UnboundedSender<FetchMsg>,
     rx: &mut mpsc::UnboundedReceiver<FetchMsg>,
@@ -64,6 +75,7 @@ fn run(
         while let Ok(msg) = rx.try_recv() {
             app.apply_msg(msg);
         }
+        theme.poll();
 
         terminal.draw(|f| ui::render(f, app, gfx))?;
 
