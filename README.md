@@ -36,11 +36,13 @@ Moving through the Days pane moves the rest of the screen with it. Here New York
 - The first frame is drawn before the terminal graphics probe, which can stall for a couple of seconds under tmux. Icons pop in once the terminal answers.
 - Image resize and encode run on one worker thread per screen slot, so a frame never blocks on image work. A slot gives up after three failed encodes in a row and the rest of the screen carries on.
 - The cheat sheet is structured data, not a formatted block. One test pulls every `KeyCode` the app matches on out of `app.rs` and fails if any of them is missing from the sheet.
-- 39 unit tests: key handling, refresh and out-of-date replies, location clocks, forecast parsing against a recorded Open-Meteo reply, the cheat sheet filter, and the card layout read back from full-frame renders into a ratatui `TestBackend`. CI runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` on every push.
+- 41 unit tests: key handling, refresh and out-of-date replies, location clocks, forecast parsing against a recorded Open-Meteo reply, the cheat sheet filter, and the card layout read back from full-frame renders into a ratatui `TestBackend`. CI runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` on every push.
 
 ## Run it
 
 ```bash
+git clone https://github.com/marek-ryan/weather-tui.git
+cd weather-tui
 cargo install --path .    # installs the weather-tui binary
 weather-tui
 
@@ -50,7 +52,7 @@ cargo run --release
 
 Needs Rust 1.90 or newer (the highest `rust-version` in the locked dependencies) and a terminal of at least 80x22. The default `nerd` icon set needs a Nerd Font; `emoji` and `ascii` work anywhere.
 
-On Linux the config lives at `~/.config/weather-tui/config.toml` (or under `$XDG_CONFIG_HOME`). The first run writes one with London and New York; add your own places with `a`. The screenshots use this config, cut to two of its three places:
+On Linux the config lives at `~/.config/weather-tui/config.toml` (or under `$XDG_CONFIG_HOME`). The first run writes one with London and New York; add your own places with `a`. The screenshots use this config with London added as a third place:
 
 ```toml
 units = "metric"        # metric | imperial
@@ -92,9 +94,13 @@ q, ctrl+c               quit
 
 Arrow keys and home work as well.
 
+### Theme
+
+The UI can follow a desktop theme. It reads `colors.json` from the folder in `$THEME_CURRENT`, or from `~/.local/state/theme/current/` when that is unset. The file needs `"version": 1`, a `name` and a `ui` map with `accent`, `on_accent`, `text`, `text_bright`, `dim`, `muted`, `frame` and `error` colors. These color the frames, text, labels, highlights, key hints and errors. Weather colors stay fixed: rain, sun, moon, the temperature, UV and air quality scales, pollen and the weather art. Changes show within about 2 seconds. If the file is missing or not valid, the built-in look is used.
+
 ## Stack
 
-Rust 2024, ratatui 0.30 on crossterm, tokio, reqwest with rustls, serde and toml, chrono, directories, and ratatui-image for the terminal graphics protocols. 4,715 lines over 10 modules, tests included.
+Rust 2024, ratatui 0.30 on crossterm, tokio, reqwest with rustls, serde and toml, chrono, directories, and ratatui-image for the terminal graphics protocols. 4,923 lines over 11 modules, tests included.
 
 ## Data and credits
 
